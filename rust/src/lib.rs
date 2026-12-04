@@ -125,7 +125,7 @@ fn scan(target: &str, ms: u64) -> R<Value> {
             continue;
         }
         let mac = d["mac"].as_str().or(d["cid"].as_str()).unwrap_or("");
-        out.push(json!({"ip": ip, "mac": mac, "name": d["name"], "ver": d["ver"], "gcm": raw["tag"].is_string()}));
+        out.push(json!({"ip": ip, "mac": mac, "name": d["name"], "ver": d["ver"], "lock": d["lock"], "gcm": raw["tag"].is_string()}));
     }
     Ok(json!({ "devices": out }))
 }

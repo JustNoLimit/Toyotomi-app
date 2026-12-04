@@ -276,6 +276,7 @@ public class MainActivity extends Activity {
             try {
                 ac.cloud.choose(dev);
                 ac.p.edit().putString("via", "cloud").apply();
+                if (!ac.p.contains("key")) ac.autoLocal();
                 ui.post(() -> { toast("Bulut hazır"); ui.removeCallbacks(poll); ui.post(poll); });
             } catch (Exception e) { ui.post(() -> toast("Klimaya ulaşılamadı: " + e.getMessage())); }
         });

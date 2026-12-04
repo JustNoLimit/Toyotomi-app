@@ -72,10 +72,45 @@ final class Ac {
         if (d.length() == 0) throw new Exception(ip + " yanıt vermedi");
         JSONObject dev = d.getJSONObject(0);
         String mac = dev.getString("mac");
-        JSONObject b = call(new JSONObject().put("op", "bind").put("ip", ip).put("mac", mac)
-                .put("gcm", dev.optBoolean("gcm")));
+        JSONObject b = cloudKey(ip, mac, dev.optBoolean("gcm"));
+        if (b == null) {
+            try {
+                b = call(new JSONObject().put("op", "bind").put("ip", ip).put("mac", mac).put("gcm", dev.optBoolean("gcm")));
+            } catch (Exception e) {
+                throw new Exception(e.getMessage() + (dev.optInt("lock") == 1
+                        ? " — klima kilitli (EWPE'de cihaz kilidi açık)" : " — önce Bulut girişi yap, anahtar oradan alınır"));
+            }
+        }
         p.edit().putString("ip", ip).putString("remote", remote).putString("mac", mac)
                 .putString("key", b.getString("key")).putBoolean("gcm", b.getBoolean("gcm"))
                 .putString("name", dev.optString("name", "Klima")).putString("via", "ip").apply();
+    }
+
+    /** Bulut cihaz anahtarı yerelde de geçerli: eşleşmeden doğrudan dene. MAC bulutta "00" ekli olabilir. */
+    private JSONObject cloudKey(String ip, String mac, boolean gcm) {
+        String cmac = p.getString("cmac", ""), ckey = p.getString("ckey", "");
+        if (ckey.isEmpty() || mac.isEmpty() || !(cmac.startsWith(mac) || mac.startsWith(cmac))) return null;
+        for (boolean g : new boolean[]{gcm, !gcm}) {
+            try {
+                call(new JSONObject().put("op", "status").put("ip", ip).put("mac", mac).put("key", ckey).put("gcm", g));
+                return new JSONObject().put("key", ckey).put("gcm", g);
+            } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    /** Bulut girişinden sonra: aynı klimayı yerel ağda bul, bulut anahtarıyla yerel bağlantıyı kur. Bulamazsa sessiz. */
+    void autoLocal() {
+        try {
+            String cmac = p.getString("cmac", "");
+            JSONArray d = scan("255.255.255.255");
+            for (int i = 0; i < d.length(); i++) {
+                String mac = d.getJSONObject(i).optString("mac");
+                if (!mac.isEmpty() && (cmac.startsWith(mac) || mac.startsWith(cmac))) {
+                    pair(d.getJSONObject(i).getString("ip"), p.getString("remote", ""));
+                    return;
+                }
+            }
+        } catch (Exception ignored) { }
     }
 }
