@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/w_bg" android:padding="14dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:id="@+id/w_open" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:orientation="vertical" android:paddingStart="4dp">
+            <TextView android:id="@+id/w_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Klima" android:textColor="#99FFFFFF" android:textSize="12sp" android:maxLines="1" />
+            <TextView android:id="@+id/w_temp" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="--" android:textColor="#FFFFFF" android:textSize="36sp"
+                android:fontFamily="sans-serif-light" android:includeFontPadding="false" />
+            <TextView android:id="@+id/w_info" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="" android:textColor="#B3FFFFFF" android:textSize="12sp" android:maxLines="1" />
+        </LinearLayout>
+        <FrameLayout android:layout_width="56dp" android:layout_height="56dp">
+            <ImageView android:id="@+id/w_power_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/w_circle" />
+            <ImageView android:id="@+id/w_power" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:padding="15dp" android:src="@drawable/ic_power" android:contentDescription="Aç/Kapa" />
+        </FrameLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp"
+        android:layout_marginTop="10dp" android:orientation="horizontal">
+        <ImageView android:id="@+id/w_down" style="@style/WBtn" android:src="@drawable/ic_minus" android:contentDescription="Azalt" />
+        <ImageView android:id="@+id/w_up" style="@style/WBtn" android:src="@drawable/ic_plus" android:contentDescription="Artır" />
+        <ImageView android:id="@+id/w_mode" style="@style/WBtn" android:src="@drawable/ic_cool" android:contentDescription="Mod" />
+        <ImageView android:id="@+id/w_fan" style="@style/WBtn" android:src="@drawable/ic_fan" android:contentDescription="Fan" />
+    </LinearLayout>
+</LinearLayout>

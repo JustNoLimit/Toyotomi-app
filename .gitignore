@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+rust/target/
+app/src/main/jniLibs/
+*.apk
+target/
+.idea/
+*.iml
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+.DS_Store
