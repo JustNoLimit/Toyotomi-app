@@ -1,20 +1,25 @@
 package app.gosai;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -23,8 +28,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -33,20 +38,32 @@ public class MainActivity extends Activity {
             "Alt bölgede salınım", "Alt-orta bölgede salınım", "Orta bölgede salınım", "Üst-orta bölgede salınım",
             "Üst bölgede salınım"};
     static final String[] HSW = {"Varsayılan", "Tam salınım", "En sol", "Sol-orta", "Orta", "Sağ-orta", "En sağ"};
-    /** {parametre, etiket} — 0/1 anahtarları. SwhSlp, SlpMod ile birlikte gönderilir. */
-    static final String[][] TOGGLES = {{"Tur", "Turbo"}, {"Quiet", "Sessiz"}, {"SwhSlp", "Uyku"},
-            {"Lig", "Ekran ışığı"}, {"Health", "Sağlık"}, {"Blo", "X-Fan"},
-            {"SvSt", "Tasarruf"}, {"StHt", "8°C ısıtma"}, {"Air", "Taze hava"}};
+    static final String[] MODE_SHORT = {"Oto", "Soğut", "Nem al", "Fan", "Isıt"};
+    static final int[] MODE_ICON = {R.drawable.ic_auto, R.drawable.ic_cool, R.drawable.ic_dry, R.drawable.ic_fan, R.drawable.ic_heat};
+    static final int[] MODE_COLOR = {0xFF10B981, 0xFF3B82F6, 0xFF06B6D4, 0xFF8B5CF6, 0xFFF97316};
+    /** {parametre, etiket, ikon}. SwhSlp, SlpMod ile birlikte gönderilir. */
+    static final Object[][] TOGGLES = {
+            {"Tur", "Turbo", R.drawable.ic_turbo}, {"Quiet", "Sessiz", R.drawable.ic_quiet},
+            {"SwhSlp", "Uyku", R.drawable.ic_sleep}, {"Lig", "Ekran ışığı", R.drawable.ic_light},
+            {"Health", "Sağlık", R.drawable.ic_health}, {"Blo", "X-Fan", R.drawable.ic_xfan},
+            {"SvSt", "Tasarruf", R.drawable.ic_eco}, {"StHt", "8°C ısıtma", R.drawable.ic_frost},
+            {"Air", "Taze hava", R.drawable.ic_air}};
 
     final ExecutorService io = Executors.newSingleThreadExecutor();
     final Handler ui = new Handler(Looper.getMainLooper());
-    final Map<String, TextView> chips = new LinkedHashMap<>();
+    /** Her denetim kendini durumdan yeniden boyayan bir Runnable kaydeder. */
+    final List<Runnable> painters = new ArrayList<>();
     Ac ac;
     JSONObject st = new JSONObject();
-    boolean dark;
-    int fg, sub, card, accent;
-    TextView title, info, temp, vsw, hsw;
+    boolean dark, online;
+    int fg, sub, bg, surface, surface2, accent;
+    String err;
+    ScrollView scroll;
+    LinearLayout controls;
+    TextView title, info;
+    Dial dial;
     ImageView power;
+    ValueAnimator anim;
 
     final Runnable poll = new Runnable() {
         @Override public void run() { refresh(); ui.postDelayed(this, 10_000); }
@@ -57,9 +74,12 @@ public class MainActivity extends Activity {
         ac = new Ac(this);
         st = ac.last();
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        fg = dark ? 0xFFF3F4F6 : 0xFF111827;
-        sub = dark ? 0xFF9CA3AF : 0xFF6B7280;
-        card = dark ? 0xFF1B1E24 : 0xFFFFFFFF;
+        fg = dark ? 0xFFF2F4F7 : 0xFF0F172A;
+        sub = dark ? 0xFF8A93A3 : 0xFF64748B;
+        bg = dark ? 0xFF0B0E13 : 0xFFF3F5F9;
+        surface = dark ? 0xFF161A21 : 0xFFFFFFFF;
+        surface2 = dark ? 0xFF222833 : 0xFFE8ECF2;
+        accent = target();
         setContentView(build());
         render();
         if (!ac.paired()) setup();
@@ -68,113 +88,258 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (ac.paired()) ui.post(poll); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(poll); }
 
+    boolean on() { return st.optInt("Pow") == 1; }
+    int target() { return on() ? MODE_COLOR[clamp(st.optInt("Mod"), 5)] : 0xFF94A3B8; }
+
     // ---------- arayüz ----------
 
     View build() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        root.setPadding(pad, pad, pad, pad);
+        root.setPadding(dp(20), dp(12), dp(20), dp(28));
 
+        // başlık
         LinearLayout head = row();
-        title = text("Klima", 26, fg);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView gear = text("⚙", 24, sub);
-        gear.setPadding(dp(12), dp(4), 0, dp(4));
-        gear.setOnClickListener(v -> setup());
-        head.addView(gear);
-        root.addView(head);
-        info = text("", 14, sub);
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        title = text("Klima", 24, fg);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        info = text("", 13, sub);
         info.setOnClickListener(v -> refresh());
-        root.addView(info);
+        names.addView(title);
+        names.addView(info);
+        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView gear = icon(R.drawable.ic_settings, sub);
+        gear.setPadding(dp(10), dp(10), dp(10), dp(10));
+        gear.setOnClickListener(v -> setup());
+        gear.setContentDescription("Ayarlar");
+        painters.add(() -> gear.setBackground(ripple(surface, 99)));
+        head.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        root.addView(head);
 
-        // sıcaklık kartı
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.setBackground(round(card, 28));
-        c.setPadding(pad, pad, pad, pad);
-        LinearLayout tr = row();
-        tr.setGravity(Gravity.CENTER);
-        tr.addView(roundBtn("−", v -> send("SetTem", Math.max(16, st.optInt("SetTem", 24) - 1))));
-        temp = text("--", 64, fg);
-        temp.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        temp.setGravity(Gravity.CENTER);
-        tr.addView(temp, new LinearLayout.LayoutParams(0, -2, 1));
-        tr.addView(roundBtn("+", v -> send("SetTem", Math.min(30, st.optInt("SetTem", 24) + 1))));
-        c.addView(tr);
-        power = new ImageView(this);
-        power.setImageResource(R.drawable.ic_power);
-        power.setPadding(dp(18), dp(18), dp(18), dp(18));
+        // kadran
+        dial = new Dial(this);
+        dial.fg = fg;
+        dial.sub = sub;
+        dial.track = dark ? 0x1FFFFFFF : 0x14000000;
+        dial.onSet = v -> send("SetTem", v);
+        FrameLayout df = new FrameLayout(this);
+        int size = Math.min(getResources().getDisplayMetrics().widthPixels - dp(72), dp(330));
+        df.addView(dial, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        root.addView(df, margin(-1, dp(8)));
+
+        // −  güç  +
+        LinearLayout pr = row();
+        pr.setGravity(Gravity.CENTER);
+        pr.addView(circle(R.drawable.ic_minus, 56, v -> step(-1)));
+        power = circle(R.drawable.ic_power, 76, v -> send("Pow", on() ? 0 : 1));
         power.setContentDescription("Aç/Kapa");
-        power.setOnClickListener(v -> send("Pow", 1 - st.optInt("Pow")));
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(68), dp(68));
-        plp.topMargin = dp(12);
-        c.addView(power, plp);
-        root.addView(c, margin(-1, dp(16)));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(76), dp(76));
+        plp.setMargins(dp(28), 0, dp(28), 0);
+        pr.addView(power, plp);
+        pr.addView(circle(R.drawable.ic_plus, 56, v -> step(1)));
+        painters.add(() -> {
+            power.setBackground(ripple(on() ? accent : surface, 99));
+            power.setImageTintList(ColorStateList.valueOf(on() ? Color.WHITE : fg));
+            power.setElevation(on() ? dp(6) : 0);
+        });
+        root.addView(pr, margin(-1, dp(4)));
 
-        root.addView(section("Mod"));
-        GridLayout modes = grid(3);
-        for (int i = 0; i < Ac.MODES.length; i++) { int m = i; add(modes, "Mod" + i, Ac.MODES[i], v -> send("Mod", m)); }
-        root.addView(modes);
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        root.addView(controls);
 
-        root.addView(section("Fan hızı"));
-        GridLayout fans = grid(6);
-        for (int i = 0; i < Ac.FANS.length; i++) { int f = i; add(fans, "WdSpd" + i, Ac.FANS[i], v -> send("WdSpd", f, "Tur", 0, "Quiet", 0)); }
-        root.addView(fans);
+        // mod
+        controls.addView(section("Mod"));
+        LinearLayout modes = row();
+        for (int i = 0; i < 5; i++) modes.addView(modeTile(i), new LinearLayout.LayoutParams(0, -2, 1));
+        controls.addView(modes);
 
-        root.addView(section("Kanat yönü"));
-        GridLayout sw = grid(2);
-        vsw = add(sw, null, "", v -> pick("Dikey kanat", VSW, "SwUpDn"));
-        hsw = add(sw, null, "", v -> pick("Yatay kanat", HSW, "SwingLfRig"));
-        root.addView(sw);
+        // fan
+        controls.addView(section("Fan hızı"));
+        controls.addView(fanBar());
 
-        root.addView(section("Özellikler"));
-        GridLayout tg = grid(3);
-        for (String[] t : TOGGLES) {
-            add(tg, t[0], t[1], v -> {
-                int n = st.optInt(t[0]) != 0 ? 0 : 1;
-                if (t[0].equals("SwhSlp")) send("SwhSlp", n, "SlpMod", n);
-                else if (t[0].equals("Tur")) send("Tur", n, "Quiet", 0);
-                else if (t[0].equals("Quiet")) send("Quiet", n, "Tur", 0);
-                else send(t[0], n);
-            });
+        // kanat
+        controls.addView(section("Kanat"));
+        LinearLayout sw = row();
+        sw.addView(wideTile(R.drawable.ic_swing_v, "Dikey", "SwUpDn", VSW), weight(0, dp(6)));
+        sw.addView(wideTile(R.drawable.ic_swing_h, "Yatay", "SwingLfRig", HSW), weight(dp(6), 0));
+        controls.addView(sw);
+
+        // özellikler
+        controls.addView(section("Özellikler"));
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(3);
+        for (Object[] t : TOGGLES) {
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED),
+                    GridLayout.spec(GridLayout.UNDEFINED, 1f));
+            lp.width = 0;
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            g.addView(featureTile((String) t[0], (String) t[1], (int) t[2]), lp);
         }
-        root.addView(tg);
+        controls.addView(g);
+        painters.add(() -> controls.setAlpha(on() ? 1f : 0.55f));
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(root);
-        sv.setOnApplyWindowInsetsListener((v, in) -> {
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(root);
+        scroll.setOnApplyWindowInsetsListener((v, in) -> {
             v.setPadding(0, in.getSystemWindowInsetTop(), 0, in.getSystemWindowInsetBottom());
             return in;
         });
-        return sv;
+        painters.add(() -> {
+            GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{(accent & 0x00FFFFFF) | (dark ? 0x40000000 : 0x30000000), accent & 0x00FFFFFF});
+            glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            glow.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 0.85f);
+            glow.setGradientCenter(0.5f, 0.2f);
+            scroll.setBackground(new LayerDrawable(new Drawable[]{new ColorDrawable(bg), glow}));
+            getWindow().setNavigationBarColor(bg);
+        });
+        return scroll;
+    }
+
+    View modeTile(int i) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding(0, dp(4), 0, dp(4));
+        ImageView ic = icon(MODE_ICON[i], sub);
+        ic.setPadding(dp(14), dp(14), dp(14), dp(14));
+        t.addView(ic, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView l = text(MODE_SHORT[i], 12, sub);
+        l.setPadding(0, dp(6), 0, 0);
+        t.addView(l);
+        t.setOnClickListener(v -> send("Mod", i));
+        t.setContentDescription(Ac.MODES[i]);
+        painters.add(() -> {
+            boolean sel = st.optInt("Mod", -1) == i;
+            int c = sel ? MODE_COLOR[i] : surface;
+            ic.setBackground(ripple(on() || !sel ? c : surface2, 99));
+            ic.setImageTintList(ColorStateList.valueOf(sel ? (on() ? Color.WHITE : fg) : sub));
+            l.setTextColor(sel ? fg : sub);
+            l.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        });
+        return t;
+    }
+
+    View fanBar() {
+        LinearLayout bar = row();
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        for (int i = 0; i < Ac.FANS.length; i++) {
+            int f = i;
+            TextView s = text(Ac.FANS[i], 14, fg);
+            s.setGravity(Gravity.CENTER);
+            s.setPadding(0, dp(12), 0, dp(12));
+            s.setOnClickListener(v -> send("WdSpd", f, "Tur", 0, "Quiet", 0));
+            s.setContentDescription("Fan " + Ac.FANS[i]);
+            bar.addView(s, new LinearLayout.LayoutParams(0, -2, 1));
+            painters.add(() -> {
+                boolean sel = st.optInt("WdSpd", -1) == f && st.optInt("Tur") == 0 && st.optInt("Quiet") == 0;
+                s.setBackground(sel ? ripple(accent, 99) : ripple(Color.TRANSPARENT, 99));
+                s.setTextColor(sel ? Color.WHITE : sub);
+                s.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            });
+        }
+        painters.add(() -> bar.setBackground(round(surface, 99)));
+        return bar;
+    }
+
+    View wideTile(int iconRes, String name, String key, String[] values) {
+        LinearLayout t = row();
+        t.setPadding(dp(14), dp(14), dp(14), dp(14));
+        ImageView ic = icon(iconRes, sub);
+        ic.setPadding(dp(8), dp(8), dp(8), dp(8));
+        t.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, 0, 0);
+        TextView n = text(name, 14, fg);
+        n.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView v = text("", 12, sub);
+        v.setMaxLines(1);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(n);
+        col.addView(v);
+        t.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        t.setOnClickListener(x -> pick(name + " kanat", values, key));
+        painters.add(() -> {
+            int val = clamp(st.optInt(key), values.length);
+            v.setText(values[val]);
+            t.setBackground(ripple(surface, 20));
+            ic.setBackground(round(val != 0 ? accent : surface2, 12));
+            ic.setImageTintList(ColorStateList.valueOf(val != 0 ? Color.WHITE : sub));
+        });
+        return t;
+    }
+
+    View featureTile(String key, String label, int iconRes) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(dp(14), dp(14), dp(14), dp(14));
+        ImageView ic = icon(iconRes, sub);
+        t.addView(ic, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView l = text(label, 13, fg);
+        l.setPadding(0, dp(18), 0, 0);
+        l.setMaxLines(1);
+        t.addView(l);
+        TextView s = text("", 11, sub);
+        t.addView(s);
+        t.setContentDescription(label);
+        t.setOnClickListener(v -> {
+            int n = st.optInt(key) != 0 ? 0 : 1;
+            if (key.equals("SwhSlp")) send("SwhSlp", n, "SlpMod", n);
+            else if (key.equals("Tur")) send("Tur", n, "Quiet", 0);
+            else if (key.equals("Quiet")) send("Quiet", n, "Tur", 0);
+            else send(key, n);
+        });
+        painters.add(() -> {
+            boolean a = st.optInt(key) != 0;
+            t.setBackground(ripple(a ? accent : surface, 20));
+            ic.setImageTintList(ColorStateList.valueOf(a ? Color.WHITE : sub));
+            l.setTextColor(a ? Color.WHITE : fg);
+            s.setTextColor(a ? 0xCCFFFFFF : sub);
+            s.setText(a ? "Açık" : "Kapalı");
+        });
+        return t;
+    }
+
+    void step(int d) {
+        int v = Math.max(Dial.MIN, Math.min(Dial.MAX, st.optInt("SetTem", 24) + d));
+        send("SetTem", v);
     }
 
     void render() {
-        accent = st.optInt("Mod") == 4 ? 0xFFF97316
-                : Build.VERSION.SDK_INT >= 31 ? getColor(android.R.color.system_accent1_500) : 0xFF2F6FEB;
-        boolean on = st.optInt("Pow") == 1;
         title.setText(ac.name());
-        String via = ac.via().equals("cloud") ? "  ·  ☁ Bulut" : ac.via().equals("remote") ? "  ·  Uzak" : "";
-        if (st.has("room") || st.has("Pow"))
-            info.setText((on ? "Açık" : "Kapalı") + (st.has("room") ? "  ·  Oda " + st.optInt("room") + "°" : "") + via);
-        temp.setText(st.has("SetTem") ? st.optInt("SetTem") + "°" : "--");
-        power.setBackground(oval(on ? accent : (dark ? 0xFF2A2E36 : 0xFFE5E7EB)));
-        power.setColorFilter(on ? Color.WHITE : sub);
-        for (Map.Entry<String, TextView> e : chips.entrySet()) {
-            String k = e.getKey();
-            boolean sel = k.startsWith("Mod") || k.startsWith("WdSpd")
-                    ? st.optInt(k.replaceAll("\\d+$", ""), -1) == Integer.parseInt(k.replaceAll("\\D", ""))
-                    && (!k.startsWith("WdSpd") || (st.optInt("Tur") == 0 && st.optInt("Quiet") == 0))
-                    : st.optInt(k) != 0;
-            style(e.getValue(), sel);
+        String via = ac.via().equals("cloud") ? "Bulut" : ac.via().equals("remote") ? "Uzak" : "Yerel ağ";
+        if (err != null) info.setText("● " + err + "  ·  dokun: yenile");
+        else if (st.has("Pow")) info.setText((on() ? "● Açık" : "○ Kapalı") + "  ·  " + via);
+        else info.setText(ac.paired() ? "Bağlanıyor…" : "Kurulum gerekli");
+        info.setTextColor(err != null ? 0xFFEF4444 : sub);
+
+        if (!dial.dragging) {
+            dial.known = st.has("SetTem");
+            dial.value = st.optInt("SetTem", 24);
         }
-        vsw.setText("Dikey\n" + VSW[clamp(st.optInt("SwUpDn"), VSW.length)]);
-        hsw.setText("Yatay\n" + HSW[clamp(st.optInt("SwingLfRig"), HSW.length)]);
-        style(vsw, st.optInt("SwUpDn") != 0);
-        style(hsw, st.optInt("SwingLfRig") != 0);
+        dial.on = on();
+        dial.bottom = (st.has("Mod") ? Ac.MODES[clamp(st.optInt("Mod"), 5)] : "")
+                + (st.has("room") ? "  ·  Oda " + st.optInt("room") + "°" : "");
+
+        int to = target();
+        if (to != accent) {
+            if (anim != null) anim.cancel();
+            anim = ValueAnimator.ofArgb(accent, to);
+            anim.setDuration(350);
+            anim.addUpdateListener(a -> { accent = (int) a.getAnimatedValue(); paint(); });
+            anim.start();
+        }
+        paint();
+    }
+
+    void paint() {
+        dial.color = accent;
+        dial.invalidate();
+        for (Runnable r : painters) r.run();
     }
 
     // ---------- işlemler ----------
@@ -184,9 +349,9 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             try {
                 JSONObject s = ac.status();
-                ui.post(() -> { st = s; render(); Widget.render(this, s, null); });
+                ui.post(() -> { st = s; err = null; render(); Widget.render(this, s, null); });
             } catch (Exception e) {
-                ui.post(() -> info.setText("Bağlantı yok: " + e.getMessage() + " (dokun: yenile)"));
+                ui.post(() -> { err = e.getMessage(); render(); });
             }
         });
     }
@@ -204,7 +369,7 @@ public class MainActivity extends Activity {
             try {
                 ac.set(p);
                 JSONObject s = ac.status();
-                ui.post(() -> { st = s; render(); Widget.render(this, s, null); });
+                ui.post(() -> { st = s; err = null; render(); Widget.render(this, s, null); });
             } catch (Exception e) {
                 ui.post(() -> toast("Gönderilemedi: " + e.getMessage()));
                 refresh();
@@ -326,6 +491,24 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    ImageView icon(int res, int tint) {
+        ImageView i = new ImageView(this);
+        i.setImageResource(res);
+        i.setImageTintList(ColorStateList.valueOf(tint));
+        return i;
+    }
+
+    ImageView circle(int res, int sizeDp, View.OnClickListener l) {
+        ImageView i = icon(res, fg);
+        int pad = sizeDp * 3 / 10;
+        i.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
+        i.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        i.setOnClickListener(l);
+        if (res != R.drawable.ic_power) painters.add(() -> i.setBackground(ripple(surface, 99)));
+        i.setContentDescription(res == R.drawable.ic_plus ? "Sıcaklığı artır" : "Sıcaklığı azalt");
+        return i;
+    }
+
     EditText edit(String hint, String val) {
         EditText e = new EditText(this);
         e.setHint(hint);
@@ -348,11 +531,9 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    GradientDrawable oval(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(color);
-        return g;
+    RippleDrawable ripple(int color, int radiusDp) {
+        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x22000000), round(color, radiusDp),
+                round(Color.WHITE, radiusDp));
     }
 
     LinearLayout.LayoutParams margin(int w, int top) {
@@ -361,48 +542,17 @@ public class MainActivity extends Activity {
         return lp;
     }
 
-    TextView roundBtn(String s, View.OnClickListener l) {
-        TextView t = text(s, 28, fg);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(oval(dark ? 0xFF2A2E36 : 0xFFF1F3F7));
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
-        t.setOnClickListener(l);
-        return t;
+    LinearLayout.LayoutParams weight(int left, int right) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.setMargins(left, 0, right, 0);
+        return lp;
     }
 
     TextView section(String s) {
-        TextView t = text(s.toUpperCase(), 12, sub);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLetterSpacing(0.08f);
-        t.setLayoutParams(margin(-1, dp(22)));
-        t.setPadding(dp(4), 0, 0, dp(8));
+        TextView t = text(s, 15, fg);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setLayoutParams(margin(-1, dp(26)));
+        t.setPadding(dp(4), 0, 0, dp(10));
         return t;
-    }
-
-    GridLayout grid(int cols) {
-        GridLayout g = new GridLayout(this);
-        g.setColumnCount(cols);
-        return g;
-    }
-
-    TextView add(GridLayout g, String key, String label, View.OnClickListener l) {
-        TextView t = text(label, 14, fg);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(6), dp(14), dp(6), dp(14));
-        t.setOnClickListener(l);
-        GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
-        lp.width = 0;
-        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
-        g.addView(t, lp);
-        if (key != null) chips.put(key, t);
-        style(t, false);
-        return t;
-    }
-
-    void style(TextView t, boolean sel) {
-        t.setBackground(round(sel ? accent : card, 16));
-        t.setTextColor(sel ? Color.WHITE : fg);
     }
 }

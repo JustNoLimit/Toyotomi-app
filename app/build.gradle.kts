@@ -1,5 +1,8 @@
 plugins { id("com.android.application") }
 
+// -Pemu: emülatör için x86_64 de derlenir
+val abis = listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emu")) listOf("x86_64") else listOf()
+
 android {
     namespace = "app.gosai"
     compileSdk = 35
@@ -9,7 +12,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += abis }
     }
     buildTypes {
         release {
@@ -27,7 +30,7 @@ android {
 
 val cargoNdk = tasks.register<Exec>("cargoNdk") {
     workingDir = rootProject.file("rust")
-    commandLine("cargo", "ndk", "-t", "arm64-v8a", "-t", "armeabi-v7a",
-        "-o", file("src/main/jniLibs").absolutePath, "build", "--release")
+    commandLine(listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } +
+        listOf("-o", file("src/main/jniLibs").absolutePath, "build", "--release"))
 }
 tasks.named("preBuild") { dependsOn(cargoNdk) }

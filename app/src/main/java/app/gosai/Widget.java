@@ -64,12 +64,16 @@ public class Widget extends AppWidgetProvider {
     static void render(Context c, JSONObject st, String err) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         boolean on = st.optInt("Pow") == 1;
+        int mod = Math.max(0, Math.min(4, st.optInt("Mod"))), color = MainActivity.MODE_COLOR[mod];
+        v.setTextViewText(R.id.w_name, new Ac(c).name());
         v.setTextViewText(R.id.w_temp, st.has("SetTem") ? st.optInt("SetTem") + "°" : "--");
         String info = err != null ? "⚠ " + err
-                : Ac.MODES[Math.min(4, st.optInt("Mod"))] + " · Fan " + Ac.FANS[Math.min(5, st.optInt("WdSpd"))]
+                : (on ? Ac.MODES[mod] : "Kapalı") + " · Fan " + Ac.FANS[Math.max(0, Math.min(5, st.optInt("WdSpd")))]
                   + (st.has("room") ? " · Oda " + st.optInt("room") + "°" : "");
         v.setTextViewText(R.id.w_info, info);
-        v.setInt(R.id.w_power, "setBackgroundResource", on ? R.drawable.w_btn_on : R.drawable.w_btn);
+        v.setInt(R.id.w_power_bg, "setColorFilter", on ? color : 0x33FFFFFF);
+        v.setImageViewResource(R.id.w_mode, MainActivity.MODE_ICON[mod]);
+        v.setInt(R.id.w_mode, "setColorFilter", on ? color : 0xFFFFFFFF);
         click(c, v, R.id.w_power, PW);
         click(c, v, R.id.w_up, UP);
         click(c, v, R.id.w_down, DN);
