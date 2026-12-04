@@ -12,8 +12,12 @@ EWPE Smart yerine hafif Android uygulaması (Toyotomi Gosai ve diğer Gree taban
 2. APK'yı kur → ⚙ → "Ağda ara" ya da IP gir → "Eşleş" (evde, aynı Wi-Fi'da).
 
 ## Dışarıdan kontrol
-Klima yalnızca yerel ağda dinler. Önerilen: evde Tailscale/WireGuard (router veya her zaman açık bir cihaz, subnet routing). Telefonda VPN açıkken klimanın yerel IP'si her yerden çalışır; farklı bir adres gerekiyorsa "Uzak adres" alanına yaz. Uygulama önce son çalışan adresi dener.
-UDP 7000'i internete port yönlendirmek de çalışır ama önerilmez: protokolün anahtarları herkesçe bilinir, herkes klimanı kontrol edebilir.
+İki yol var; uygulama en son çalışanı önce dener (evde yerel, dışarıda otomatik geçiş).
+
+1. **Bulut (Avrupa):** ⚙ → "Bulut" → EWPE Smart / Gree+ e-posta ve şifre. Komutlar `eugrih.gree.com` (giriş, cihaz listesi) ve `mqtt-eu.gree.com:1984` (MQTT, firmware ≥ V3.2) ya da Gree'nin eski TLS ağ geçidi üzerinden gider. Gree hesap başına tek oturuma izin verir: giriş yapınca EWPE Smart oturumu kapanır (ayrı hesap açıp aile üyesi olarak davet etmek bunu çözer). Şifre saklanmaz, yalnız `md5(md5(şifre)+şifre)` özeti tutulur. API resmî değildir (topluluk tersine mühendisliği), Gree değiştirirse bozulabilir. MQTT/ağ geçidi sertifikası geçerli zincir yoksa ilk bağlantıda sabitlenir.
+2. **VPN:** Tailscale/WireGuard ile ev ağına bağlan; klimanın yerel IP'si ya da "Uzak adres" alanı kullanılır. Buluta veri gitmez.
+
+UDP 7000'i internete port yönlendirmek önerilmez: protokolün anahtarları herkesçe bilinir.
 
 ## Derleme
 ```

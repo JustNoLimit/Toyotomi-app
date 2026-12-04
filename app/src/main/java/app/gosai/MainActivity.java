@@ -156,9 +156,10 @@ public class MainActivity extends Activity {
         accent = st.optInt("Mod") == 4 ? 0xFFF97316
                 : Build.VERSION.SDK_INT >= 31 ? getColor(android.R.color.system_accent1_500) : 0xFF2F6FEB;
         boolean on = st.optInt("Pow") == 1;
-        title.setText(ac.p.getString("name", "Klima"));
+        title.setText(ac.name());
+        String via = ac.via().equals("cloud") ? "  ·  ☁ Bulut" : ac.via().equals("remote") ? "  ·  Uzak" : "";
         if (st.has("room") || st.has("Pow"))
-            info.setText((on ? "Açık" : "Kapalı") + (st.has("room") ? "  ·  Oda " + st.optInt("room") + "°" : ""));
+            info.setText((on ? "Açık" : "Kapalı") + (st.has("room") ? "  ·  Oda " + st.optInt("room") + "°" : "") + via);
         temp.setText(st.has("SetTem") ? st.optInt("SetTem") + "°" : "--");
         power.setBackground(oval(on ? accent : (dark ? 0xFF2A2E36 : 0xFFE5E7EB)));
         power.setColorFilter(on ? Color.WHITE : sub);
@@ -225,14 +226,59 @@ public class MainActivity extends Activity {
         EditText remote = edit("Uzak adres (VPN/DDNS, isteğe bağlı)", ac.p.getString("remote", ""));
         l.addView(ip);
         l.addView(remote);
-        TextView hint = text("Eşleşme evde, klimayla aynı Wi-Fi'da yapılmalı. Dışarıdan kontrol için uzak adres alanına "
-                + "VPN (Tailscale/WireGuard) üzerinden erişilen IP'yi yaz.", 12, sub);
+        TextView hint = text("Eşleşme evde, klimayla aynı Wi-Fi'da yapılmalı. Dışarıdan kontrol: uzak adres "
+                + "(VPN) ya da \"Bulut\" ile EWPE/Gree+ hesabı (Avrupa). Evde yerel, dışarıda bulut otomatik seçilir.", 12, sub);
         hint.setPadding(0, dp(8), 0, 0);
         l.addView(hint);
         new AlertDialog.Builder(this).setTitle("Klima bağlantısı").setView(l)
                 .setPositiveButton("Eşleş", (d, w) -> pair(ip.getText().toString().trim(), remote.getText().toString().trim()))
                 .setNeutralButton("Ağda ara", (d, w) -> scan(remote.getText().toString().trim()))
-                .setNegativeButton("Kapat", null).show();
+                .setNegativeButton("Bulut", (d, w) -> cloudSetup()).show();
+    }
+
+    void cloudSetup() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(24), dp(8), dp(24), 0);
+        EditText user = edit("E-posta", ac.p.getString("cuser", ""));
+        EditText pass = edit("Şifre", "");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        l.addView(user);
+        l.addView(pass);
+        TextView hint = text("Gree tek oturuma izin verir: burada giriş yapınca EWPE Smart oturumu kapanır. "
+                + "Şifre saklanmaz, yalnız özeti tutulur.", 12, sub);
+        hint.setPadding(0, dp(8), 0, 0);
+        l.addView(hint);
+        new AlertDialog.Builder(this).setTitle("EWPE / Gree+ bulutu (Avrupa)").setView(l)
+                .setPositiveButton("Giriş", (d, w) -> {
+                    String u = user.getText().toString().trim(), pw = pass.getText().toString();
+                    toast("Giriş yapılıyor…");
+                    io.execute(() -> {
+                        try {
+                            JSONArray devs = ac.cloud.setup(u, pw);
+                            ui.post(() -> {
+                                if (devs.length() == 0) { toast("Hesapta klima yok"); return; }
+                                if (devs.length() == 1) { cloudChoose(devs.optJSONObject(0)); return; }
+                                String[] names = new String[devs.length()];
+                                for (int i = 0; i < devs.length(); i++) names[i] = devs.optJSONObject(i).optString("name").trim();
+                                new AlertDialog.Builder(this).setTitle("Klima seç")
+                                        .setItems(names, (dd, i) -> cloudChoose(devs.optJSONObject(i))).show();
+                            });
+                        } catch (Exception e) { ui.post(() -> toast("Bulut hatası: " + e.getMessage())); }
+                    });
+                })
+                .setNegativeButton("İptal", null).show();
+    }
+
+    void cloudChoose(JSONObject dev) {
+        toast("Klimaya bağlanılıyor…");
+        io.execute(() -> {
+            try {
+                ac.cloud.choose(dev);
+                ac.p.edit().putString("via", "cloud").apply();
+                ui.post(() -> { toast("Bulut hazır"); ui.removeCallbacks(poll); ui.post(poll); });
+            } catch (Exception e) { ui.post(() -> toast("Klimaya ulaşılamadı: " + e.getMessage())); }
+        });
     }
 
     void scan(String remote) {

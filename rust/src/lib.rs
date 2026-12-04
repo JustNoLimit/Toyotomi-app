@@ -5,13 +5,17 @@ use aes_gcm::{aead::AeadInPlace, Aes128Gcm, Nonce, Tag};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Map, Value};
 use std::net::{ToSocketAddrs, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const KEY_ECB: &str = "a3K8Bx%2r8Y7#xDh";
 const KEY_GCM: &str = "{yxAHAY_Lm6pbC/<";
 const IV: [u8; 12] = [0x54, 0x40, 0x78, 0x44, 0x49, 0x67, 0x5a, 0x51, 0x6c, 0x5e, 0x63, 0x13];
 const AAD: &[u8] = b"qualcomm-test";
 const PORT: u16 = 7000;
+// Gree+/EWPE bulut uygulama sabitleri (topluluk tersine mühendisliği, davo22/greeclimate)
+const CLOUD_KEY: &str = "#G$&^jgfujy6ujxt";
+const APP_ID: &str = "4920681951525131286";
+const APP_HASH: &str = "0fa513124aa97781d1f3f40d61ca1a89";
 
 const COLS: &[&str] = &[
     "Pow", "Mod", "SetTem", "TemUn", "TemSen", "WdSpd", "Air", "Blo", "Health", "SwhSlp", "SlpMod",
@@ -144,7 +148,10 @@ fn bind(host: &str, mac: &str, gcm_first: bool) -> R<Value> {
 
 fn status(host: &str, mac: &str, key: &str, gcm: bool) -> R<Value> {
     let req = pack(mac, key, gcm, 0, &json!({"cols": COLS, "mac": mac, "t": "status"}))?;
-    let r = exchange(host, &req, Some(key))?;
+    dat_map(&exchange(host, &req, Some(key))?)
+}
+
+fn dat_map(r: &Value) -> R<Value> {
     let (Some(cols), Some(dat)) = (r["cols"].as_array(), r["dat"].as_array()) else {
         return Err("beklenmeyen durum yanıtı".into());
     };
@@ -162,11 +169,7 @@ fn status(host: &str, mac: &str, key: &str, gcm: bool) -> R<Value> {
 }
 
 fn set(host: &str, mac: &str, key: &str, gcm: bool, p: &Map<String, Value>) -> R<Value> {
-    let mut p = p.clone();
-    if p.contains_key("SetTem") && !p.contains_key("TemUn") {
-        p.insert("TemUn".into(), json!(0)); // ponytail: yalnız °C
-        p.insert("TemRec".into(), json!(0));
-    }
+    let p = with_temp(p);
     let opt: Vec<&String> = p.keys().collect();
     let val: Vec<&Value> = p.values().collect();
     let req = pack(mac, key, gcm, 0, &json!({"opt": opt, "p": val, "t": "cmd"}))?;
@@ -175,6 +178,73 @@ fn set(host: &str, mac: &str, key: &str, gcm: bool, p: &Map<String, Value>) -> R
         return Err(format!("komut reddedildi: {r}"));
     }
     Ok(json!({"ok": true}))
+}
+
+fn with_temp(p: &Map<String, Value>) -> Map<String, Value> {
+    let mut p = p.clone();
+    if p.contains_key("SetTem") && !p.contains_key("TemUn") {
+        p.insert("TemUn".into(), json!(0)); // ponytail: yalnız °C
+        p.insert("TemRec".into(), json!(0));
+    }
+    p
+}
+
+/// Bulutta komutlar tek tek gider: önce Mod, sıcaklık grubu birlikte, en son Pow (greeclimate sırası).
+fn cloud_cmds(p: &Map<String, Value>) -> Vec<Value> {
+    let p = with_temp(p);
+    let temp = ["SetTem", "TemRec", "TemUn"];
+    let mut groups: Vec<Vec<&String>> = vec![];
+    groups.extend(p.keys().filter(|k| *k == "Mod").map(|k| vec![k]));
+    let t: Vec<&String> = p.keys().filter(|k| temp.contains(&k.as_str())).collect();
+    if !t.is_empty() {
+        groups.push(t);
+    }
+    groups.extend(p.keys().filter(|k| !["Mod", "Pow"].contains(&k.as_str()) && !temp.contains(&k.as_str())).map(|k| vec![k]));
+    groups.extend(p.keys().filter(|k| *k == "Pow").map(|k| vec![k]));
+    groups
+        .into_iter()
+        .map(|g| json!({"t": "cmd", "opt": g, "p": g.iter().map(|k| &p[k.as_str()]).collect::<Vec<_>>()}))
+        .collect()
+}
+
+fn md5(s: &str) -> String {
+    use md5::Digest;
+    format!("{:x}", md5::Md5::digest(s.as_bytes()))
+}
+
+/// UTC "YYYY-MM-DD HH:MM:SS" (Hinnant civil_from_days).
+fn utc(secs: u64) -> String {
+    let (d, s) = ((secs / 86400) as i64, secs % 86400);
+    let z = d + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + (m <= 2) as i64;
+    format!("{y:04}-{m:02}-{day:02} {:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+/// Bulut HTTP gövdesi: api imzası + datVc + alanlar, AES-ECB(CLOUD_KEY), base64.
+/// "h" verilirse giriş: psw = md5(h + t), t alanı eklenir.
+fn cloud_body(q: &Value, now: u64) -> R<Value> {
+    let t = utc(now);
+    let mut f = q["fields"].as_object().cloned().unwrap_or_default();
+    if let Some(h) = q["h"].as_str() {
+        f.insert("psw".into(), md5(&format!("{h}{t}")).into());
+        f.insert("t".into(), t.clone().into());
+    }
+    let str_of = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(|x| x.as_str().map(String::from).unwrap_or(x.to_string())).collect::<Vec<_>>().join("_"),
+        v => v.to_string(),
+    };
+    let sign: Vec<String> = q["sign"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|k| str_of(&f[k])).collect();
+    f.insert("api".into(), json!({"appId": APP_ID, "r": now, "t": t, "vc": md5(&format!("{APP_ID}_{APP_HASH}_{t}_{now}"))}));
+    f.insert("datVc".into(), md5(&format!("{APP_HASH}_{}", sign.join("_"))).into());
+    Ok(json!({ "body": encrypt(CLOUD_KEY, false, &Value::Object(f).to_string())?.0 }))
 }
 
 pub fn handle(req: &str) -> String {
@@ -187,6 +257,29 @@ pub fn handle(req: &str) -> String {
             "bind" => bind(s("ip"), s("mac"), gcm),
             "status" => status(s("ip"), s("mac"), s("key"), gcm),
             "set" => set(s("ip"), s("mac"), s("key"), gcm, q["p"].as_object().ok_or("p yok")?),
+            // --- bulut: taşıma Java'da (TLS), protokol burada ---
+            "cloud_hash" => Ok(json!({"h": md5(&(md5(s("password")) + s("password")))})),
+            "cloud_body" => cloud_body(&q, SystemTime::now().duration_since(UNIX_EPOCH).map_err(e)?.as_secs()),
+            "cloud_open" => decrypt(CLOUD_KEY, s("enRes"), None),
+            "packs" => {
+                let bodies = match q["p"].as_object() {
+                    Some(p) => cloud_cmds(p),
+                    None => vec![json!({"cols": COLS, "mac": s("mac"), "t": "status"})],
+                };
+                let mut out = vec![];
+                for b in bodies {
+                    let mut v = pack(s("mac"), s("key"), gcm, 0, &b)?;
+                    v["uid"] = q["uid"].clone();
+                    v["cid"] = q.get("cid").cloned().unwrap_or("app".into());
+                    out.push(v.to_string());
+                }
+                Ok(json!({ "packs": out }))
+            }
+            "unpack" => {
+                let v: Value = serde_json::from_str(s("msg")).map_err(e)?;
+                let d = unpack(&v, Some(s("key")))?;
+                if d["t"] == "dat" { dat_map(&d) } else { Ok(d) }
+            }
             op => Err(format!("bilinmeyen işlem: {op}")),
         }
     };
@@ -218,6 +311,21 @@ mod tests {
             assert_eq!(decrypt(k, &p, t.as_deref()).unwrap()["x"], "ü");
             assert!(decrypt("0123456789abcdef", &p, t.as_deref()).is_err() || !gcm);
         }
+    }
+
+    #[test]
+    fn cloud() {
+        assert_eq!(utc(0), "1970-01-01 00:00:00");
+        assert_eq!(utc(1_795_000_000), "2026-11-18 11:06:40");
+        // Python referansıyla aynı: md5(md5(p)+p)
+        assert_eq!(md5("abc"), "900150983cd24fb0d6963f7d28e17f72");
+        let b = cloud_body(&json!({"fields": {"token": "tk", "uid": 7, "macs": ["a", "b"]}, "sign": ["token", "uid", "macs"]}), 0).unwrap();
+        let d = decrypt(CLOUD_KEY, b["body"].as_str().unwrap(), None).unwrap();
+        assert_eq!(d["datVc"], md5(&format!("{APP_HASH}_tk_7_a_b")));
+        assert_eq!(d["api"]["vc"], md5(&format!("{APP_ID}_{APP_HASH}_1970-01-01 00:00:00_0")));
+        let c = cloud_cmds(json!({"Pow": 1, "Lig": 0, "SetTem": 22, "Mod": 1}).as_object().unwrap());
+        let opts: Vec<String> = c.iter().map(|x| x["opt"].to_string()).collect();
+        assert_eq!(opts, [r#"["Mod"]"#, r#"["SetTem","TemRec","TemUn"]"#, r#"["Lig"]"#, r#"["Pow"]"#]);
     }
 
     /// Sahte klima (ECB ve GCM) üzerinden tarama → eşleşme → komut → durum.

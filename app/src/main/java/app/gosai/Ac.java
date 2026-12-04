@@ -11,10 +11,13 @@ final class Ac {
     static final String[] FANS = {"Oto", "1", "2", "3", "4", "5"};
 
     final SharedPreferences p;
+    final Cloud cloud;
 
-    Ac(Context c) { p = c.getSharedPreferences("ac", 0); }
+    Ac(Context c) { p = c.getSharedPreferences("ac", 0); cloud = new Cloud(p); }
 
-    boolean paired() { return p.contains("key"); }
+    boolean paired() { return p.contains("key") || cloud.ready(); }
+
+    String name() { return p.getString("name", p.getString("cname", "Klima")); }
 
     JSONObject last() {
         try { return new JSONObject(p.getString("last", "{}")); } catch (Exception e) { return new JSONObject(); }
@@ -26,23 +29,30 @@ final class Ac {
         return r;
     }
 
-    /** Önce son çalışan adres, sonra diğeri (yerel IP / uzak adres). */
+    /** Yollar: yerel IP, uzak adres, bulut. Önce en son çalışan denenir. */
     private JSONObject run(String op, JSONObject req) throws Exception {
-        String ip = p.getString("ip", ""), remote = p.getString("remote", "");
-        String[] hosts = p.getBoolean("viaRemote", false) ? new String[]{remote, ip} : new String[]{ip, remote};
+        java.util.List<String> ways = new java.util.ArrayList<>();
+        if (p.contains("key")) { ways.add("ip"); ways.add("remote"); }
+        if (cloud.ready()) ways.add("cloud");
+        String via = p.getString("via", "ip");
+        if (ways.remove(via)) ways.add(0, via);
         req.put("op", op).put("mac", p.getString("mac", "")).put("key", p.getString("key", ""))
            .put("gcm", p.getBoolean("gcm", false));
-        Exception last = new Exception("adres yok");
-        for (String h : hosts) {
-            if (h.isEmpty()) continue;
+        Exception last = new Exception("bağlantı ayarı yok");
+        for (String w : ways) {
+            String host = p.getString(w, "");
+            if (!w.equals("cloud") && host.isEmpty()) continue;
             try {
-                JSONObject r = call(req.put("ip", h));
-                p.edit().putBoolean("viaRemote", h.equals(remote) && !h.equals(ip)).apply();
+                JSONObject r = !w.equals("cloud") ? call(req.put("ip", host))
+                        : op.equals("status") ? cloud.status() : cloud.set(req.getJSONObject("p"));
+                p.edit().putString("via", w).apply();
                 return r;
             } catch (Exception e) { last = e; }
         }
         throw last;
     }
+
+    String via() { return p.getString("via", ""); }
 
     JSONObject status() throws Exception {
         JSONObject s = run("status", new JSONObject());
@@ -66,6 +76,6 @@ final class Ac {
                 .put("gcm", dev.optBoolean("gcm")));
         p.edit().putString("ip", ip).putString("remote", remote).putString("mac", mac)
                 .putString("key", b.getString("key")).putBoolean("gcm", b.getBoolean("gcm"))
-                .putString("name", dev.optString("name", "Klima")).putBoolean("viaRemote", false).apply();
+                .putString("name", dev.optString("name", "Klima")).putString("via", "ip").apply();
     }
 }
