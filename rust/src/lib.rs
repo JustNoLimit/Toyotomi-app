@@ -302,11 +302,6 @@ pub fn handle(req: &str) -> String {
                 v["cid"] = q.get("cid").cloned().unwrap_or("app".into());
                 Ok(json!({ "pack": v.to_string() }))
             }
-            // tanı: önce cihaz anahtarı, olmazsa genel anahtar; iç JSON olduğu gibi
-            "open_any" => {
-                let v: Value = serde_json::from_str(s("msg")).map_err(e)?;
-                unpack(&v, Some(s("key"))).or_else(|_| unpack(&v, None))
-            }
             "unpack" => {
                 let v: Value = serde_json::from_str(s("msg")).map_err(e)?;
                 let d = unpack(&v, Some(s("key")))?;

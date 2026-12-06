@@ -70,40 +70,6 @@ final class Cloud {
 
     // ---------- tanı (zamanlayıcı API'sini keşif) ----------
 
-    static final String[] PROBES = {
-            "GetCloudTimerOfHome", "GetCloudTimer", "GetCloudTimerOfDev", "GetCloudTimerList", "GetTimerOfHome",
-            "AddCloudTimer", "AddCloudTimerOfHome", "CreateCloudTimer", "NewCloudTimer", "SaveCloudTimer", "SetCloudTimer",
-            "ModCloudTimer", "ModCloudTimerOfHome", "ModifyCloudTimer", "UpdateCloudTimer", "EditCloudTimer",
-            "DelCloudTimer", "DelCloudTimerOfHome", "DeleteCloudTimer", "RemoveCloudTimer",
-            "EnableCloudTimer", "SwitchCloudTimer", "SetCloudTimerStatus", "ModCloudTimerStatus"};
-
-    /**
-     * Hesabın zamanlayıcılarını okur ve olası uçları yalnız {token, uid, homeId} ile dener:
-     * zamanlayıcı alanı gönderilmediği için ekleme/silme uçları bir şey değiştiremez, eksik alan hatası döner.
-     * Çıktıda token ve anahtarlar gizlenir.
-     */
-    String diag() {
-        StringBuilder o = new StringBuilder("Gosai tanı\n");
-        try {
-            login();
-            o.append("giriş: tamam\n");
-            JSONArray homes = api("/App/GetHomes", auth(), "token", "uid").getJSONArray("home");
-            for (int i = 0; i < homes.length(); i++) {
-                Object home = homes.getJSONObject(i).get("id");
-                o.append("\n== ev ").append(home).append('\n');
-                JSONObject devs = post("/App/GetDevsInRoomsOfHomeV2", auth().put("homeId", home), "token", "uid", "homeId");
-                o.append("cihazlar: ").append(clip(devs, 1500)).append('\n');
-                for (String e : PROBES) {
-                    String r;
-                    try { r = clip(post("/App/" + e, auth().put("homeId", home), "token", "uid", "homeId"), 900); }
-                    catch (Exception x) { r = "HATA " + x.getMessage(); }
-                    o.append(e).append(" → ").append(r).append('\n');
-                }
-            }
-        } catch (Exception e) { o.append("HATA ").append(e.getMessage()).append('\n'); }
-        return o.toString();
-    }
-
     private static String clip(JSONObject r, int max) {
         String s = r.toString().replaceAll("\"(token|key|ch|psw)\":\"[^\"]*\"", "\"$1\":\"***\"");
         return s.length() > max ? s.substring(0, max) + "…" : s;
@@ -223,67 +189,6 @@ final class Cloud {
     // ponytail: her istekte bağlan-kapat (~1 sn); gecikme can sıkarsa kalıcı bağlantı
     private JSONObject unpack(String msg) throws Exception {
         return Ac.call(new JSONObject().put("op", "unpack").put("key", p.getString("ckey", "")).put("msg", msg));
-    }
-
-    /**
-     * Tanı: klimanın kendi MQTT kanallarını (yanıt, durum, bağlantı; denemek için istek) dinler ve gelen paketleri
-     * cihaz anahtarıyla çözüp kaydeder. EWPE'nin gönderdiği zamanlayıcı komutunun biçimini görmek için.
-     */
-    String listen(int seconds) {
-        StringBuilder o = new StringBuilder("== MQTT dinleme (" + seconds + " sn)\n");
-        String mac = p.getString("cmac", "");
-        long end = System.currentTimeMillis() + seconds * 1000L;
-        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
-        try { login(); } catch (Exception e) { return o.append("giriş HATA ").append(e.getMessage()).toString(); }
-        // bağlantı koparsa (EWPE oturumu, arka plan kısıtı) süre dolana dek yeniden bağlan
-        while (System.currentTimeMillis() < end) {
-            try (SSLSocket s = tls(MQTT, MQTT_PORT)) {
-                s.setSoTimeout(5000);
-                OutputStream out = s.getOutputStream();
-                DataInputStream in = new DataInputStream(s.getInputStream());
-                String cid = String.format("app_%016x", new SecureRandom().nextLong());
-                // keepalive 0: uzun dinlemede ping gerekmesin
-                out.write(packet(0x10, str("MQTT"), new byte[]{4, (byte) 0xC2, 0, 0},
-                        str(cid), str(String.valueOf(p.getLong("uid", 0))), str(p.getString("token", ""))));
-                int ack = expect(in, 2)[1];
-                o.append(f.format(new java.util.Date())).append(" bağlantı: ").append(ack).append('\n');
-                if (ack == 4 || ack == 5) { login(); continue; }
-                String[] topics = {"response/" + mac + "/#", "status/" + mac + "/#", "connect/" + mac, "request/" + mac};
-                java.io.ByteArrayOutputStream sub = new java.io.ByteArrayOutputStream();
-                sub.write(new byte[]{0, 1});
-                for (String t : topics) { byte[] b = str(t); sub.write(b, 0, b.length); sub.write(1); }
-                out.write(packet(0x82, sub.toByteArray()));
-                byte[] sa = expect(in, 9);
-                for (int i = 0; i < topics.length && i + 2 < sa.length; i++)
-                    if (sa[i + 2] == (byte) 0x80) o.append("abone RED ").append(topics[i]).append('\n');
-                while (System.currentTimeMillis() < end) {
-                    int h;
-                    try { h = in.readUnsignedByte(); } catch (java.net.SocketTimeoutException e) { continue; }
-                    byte[] body = new byte[len(in)];
-                    in.readFully(body);
-                    if (h >> 4 != 3) continue;
-                    int tl = ((body[0] & 0xFF) << 8) | (body[1] & 0xFF), off = 2 + tl;
-                    String topic = new String(body, 2, tl, StandardCharsets.UTF_8);
-                    if (((h >> 1) & 3) > 0) { out.write(packet(0x40, new byte[]{body[off], body[off + 1]})); off += 2; }
-                    String msg = new String(body, off, body.length - off, StandardCharsets.UTF_8);
-                    String dec;
-                    try {
-                        JSONObject env = new JSONObject(msg);
-                        String raw = Native.call(new JSONObject().put("op", "open_any").put("key", p.getString("ckey", ""))
-                                .put("msg", msg).toString());
-                        dec = "zarf t=" + env.optString("t") + " i=" + env.opt("i") + " → " + raw;
-                    } catch (Exception e) { dec = msg.length() > 400 ? msg.substring(0, 400) + "…" : msg; }
-                    // tam durum dökümü uzun; zamanlayıcıyla ilgili olmayan tekrarları kısalt
-                    if (dec.contains("\"cols\"") && dec.length() > 600) dec = dec.substring(0, 120) + "… (" + dec.length() + " karakter)";
-                    o.append(f.format(new java.util.Date())).append(' ').append(topic).append(": ").append(dec).append('\n');
-                }
-                out.write(new byte[]{(byte) 0xE0, 0});
-            } catch (Exception e) {
-                o.append(f.format(new java.util.Date())).append(" koptu: ").append(e.getMessage()).append('\n');
-                try { Thread.sleep(2000); } catch (InterruptedException ie) { break; }
-            }
-        }
-        return o.toString();
     }
 
     /** İstenen türde ("dat"/"res") yanıt gelene dek bekler; zaman aşımı TIMEOUT. */

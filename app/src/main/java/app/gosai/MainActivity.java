@@ -22,7 +22,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
-import android.widget.TimePicker;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
@@ -41,11 +40,27 @@ public class MainActivity extends Activity {
     static final String[] SPEEDS = {"Düşük", "Orta-düşük", "Orta", "Orta-yüksek", "Yüksek"};
     // Mod sırası protokoldeki gibi: 0 oto, 1 soğutma, 2 nem, 3 fan, 4 ısıtma
     static final int[] MODE_ICON = {R.drawable.ic_auto, R.drawable.ic_cool, R.drawable.ic_dry, R.drawable.ic_fan, R.drawable.ic_heat};
-    static final int[] MODE_COLOR = {0xFF7C8CF0, 0xFF4E95F0, 0xFF3FB4D9, 0xFF4CB98E, 0xFFF58A5E};
-    static final int[] MODE_LIGHT = {0xFFC9D0FB, 0xFFAFD3FB, 0xFFAEE3F3, 0xFFB2E6CF, 0xFFFBD3A2};
+    static final int[] MODE_COLOR = {0xFF7C8CF0, 0xFF4E95F0, 0xFF3FB4D9, 0xFF4CB98E, 0xFFEE8A2C};
+    static final int[] MODE_LIGHT = {0xFFC9D0FB, 0xFFAFD3FB, 0xFFAEE3F3, 0xFFB2E6CF, 0xFFF6C044};
     static final int[] MODE_BG = {0xFFF0F1FC, 0xFFECF3FC, 0xFFEAF6FA, 0xFFECF7F1, 0xFFFBEFE8};
     static final int[] PANEL_ORDER = {1, 4, 3, 2, 0}; // EWPE: Soğutma, Isıtma, Fan, Nem, Oto
-    static final int TEXT = 0xFF2E3442, SUB = 0xFF8A909B, IDLE = 0xFFEDEBEA, CARD = 0xD9FFFFFF;
+    // telefon temasına göre (onCreate'te); tema değişince Activity yeniden kurulur
+    boolean dark;
+    int TEXT, SUB, IDLE, CARD, ICON, TRACK, DOT, PAGE, LINE;
+
+    void palette() {
+        dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        TEXT = dark ? 0xFFEDEDED : 0xFF2E3442;
+        SUB = dark ? 0xFF8E8E93 : 0xFF8A909B;
+        IDLE = dark ? 0xFF2C2C2E : 0xFFEDEBEA;
+        CARD = dark ? 0xFF1C1C1E : 0xD9FFFFFF;
+        ICON = dark ? 0xFFD8D8D8 : 0xFF3A4150;
+        TRACK = dark ? 0xFF2A2A2C : 0xFFEFEEEC;
+        DOT = dark ? 0xFF3A3A3C : 0xFFDCDDDD;
+        PAGE = dark ? 0xFF121212 : 0xFFF9F9FA;
+        LINE = dark ? 0x1FFFFFFF : 0x14000000;
+    }
 
     final ExecutorService io = Executors.newSingleThreadExecutor();
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -67,6 +82,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        palette();
         ac = new Ac(this);
         st = ac.last();
         int[] t = target();
@@ -82,6 +98,8 @@ public class MainActivity extends Activity {
     boolean on() { return st.optInt("Pow") == 1; }
     int mode() { return clamp(st.optInt("Mod"), 5); }
     int[] target() {
+        if (dark) return on() ? new int[]{MODE_COLOR[mode()], MODE_LIGHT[mode()], mix(MODE_COLOR[mode()], PAGE, 0.18f)}
+                : new int[]{0xFF5A5F66, 0xFF8A8F96, 0xFF181818};
         return on() ? new int[]{MODE_COLOR[mode()], MODE_LIGHT[mode()], MODE_BG[mode()]}
                 : new int[]{0xFFA3ABB6, 0xFFE4E7EB, 0xFFF3F4F6};
     }
@@ -108,21 +126,8 @@ public class MainActivity extends Activity {
         ImageView more = icon(R.drawable.ic_more, TEXT);
         more.setPadding(dp(10), dp(10), dp(10), dp(10));
         more.setBackground(ripple(Color.TRANSPARENT, 99));
-        more.setContentDescription("Ayarlar");
-        more.setOnClickListener(v -> {
-            android.widget.PopupMenu m = new android.widget.PopupMenu(this, v);
-            m.getMenu().add("Bağlantı ayarları");
-            m.getMenu().add("Tanı (yerel ağ)");
-            m.getMenu().add("Dinle: EWPE zamanlayıcısı (3 dk)");
-            m.setOnMenuItemClickListener(i -> {
-                String t = i.getTitle().toString();
-                if (t.startsWith("Tanı")) diag(false);
-                else if (t.startsWith("Dinle")) diag(true);
-                else setup();
-                return true;
-            });
-            m.show();
-        });
+        more.setContentDescription("Bağlantı ayarları");
+        more.setOnClickListener(v -> setup());
         head.addView(more, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL));
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(52)));
 
@@ -192,7 +197,7 @@ public class MainActivity extends Activity {
                 () -> send("Tur", st.optInt("Tur") != 0 ? 0 : 1, "Quiet", 0)), weight());
         windPanel.addView(pills);
         View line = new View(this);
-        line.setBackgroundColor(0x14000000);
+        line.setBackgroundColor(LINE);
         windPanel.addView(line, margin(-1, dp(8)));
         line.getLayoutParams().height = 1;
         windPanel.addView(heading(R.drawable.ic_swing_v, "Hava yönü"));
@@ -234,8 +239,8 @@ public class MainActivity extends Activity {
         });
         painters.add(() -> {
             scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{bg, 0xFFF9F9FA}));
-            getWindow().setNavigationBarColor(0xFFF7F7F8);
+                    new int[]{bg, PAGE}));
+            getWindow().setNavigationBarColor(PAGE);
         });
         return scroll;
     }
@@ -276,8 +281,8 @@ public class MainActivity extends Activity {
         painters.add(() -> {
             boolean a = active.getAsBoolean(), en = enabled == null || enabled.getAsBoolean();
             int c = fixedColor != null ? fixedColor : accent;
-            ic.setBackground(a ? gradientCircle(c) : ripple(fixedColor != null ? 0xFFE3ECFA : IDLE, 99));
-            ic.setImageTintList(ColorStateList.valueOf(a ? Color.WHITE : fixedColor != null ? 0xFF8AA6D8 : 0xFF3A4150));
+            ic.setBackground(a ? gradientCircle(c) : ripple(fixedColor != null ? (dark ? 0xFF243049 : 0xFFE3ECFA) : IDLE, 99));
+            ic.setImageTintList(ColorStateList.valueOf(a ? Color.WHITE : fixedColor != null ? (dark ? 0xFF5B82C8 : 0xFF8AA6D8) : ICON));
             t.setAlpha(en ? 1f : 0.4f);
         });
         return t;
@@ -306,12 +311,12 @@ public class MainActivity extends Activity {
         box.setPadding(dp(8), dp(8), dp(8), 0);
         LinearLayout track = row();
         track.setPadding(dp(6), dp(6), dp(6), dp(6));
-        track.setBackground(round(0xFFEFEEEC, 99));
+        track.setBackground(round(TRACK, 99));
         LinearLayout labels = row();
         for (int i = 0; i < 5; i++) {
             int w = i + 1;
             FrameLayout slot = new FrameLayout(this);
-            ImageView dot = icon(R.drawable.ic_fan, 0xFF6B7280);
+            ImageView dot = icon(R.drawable.ic_fan, SUB);
             dot.setPadding(dp(8), dp(8), dp(8), dp(8));
             slot.addView(dot, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
             slot.setOnClickListener(v -> send("WdSpd", w, "Tur", 0, "Quiet", 0));
@@ -322,8 +327,8 @@ public class MainActivity extends Activity {
             labels.addView(l, weight());
             painters.add(() -> {
                 boolean a = st.optInt("WdSpd") == w && st.optInt("Tur") == 0 && st.optInt("Quiet") == 0;
-                dot.setBackground(a ? gradientCircle(accent) : round(0xFFDCDDDD, 99));
-                dot.setImageTintList(ColorStateList.valueOf(a ? Color.WHITE : 0xFF6B7280));
+                dot.setBackground(a ? gradientCircle(accent) : round(DOT, 99));
+                dot.setImageTintList(ColorStateList.valueOf(a ? Color.WHITE : SUB));
             });
         }
         box.addView(track);
@@ -344,7 +349,7 @@ public class MainActivity extends Activity {
         p.setOnClickListener(v -> click.run());
         painters.add(() -> {
             boolean a = active.getAsBoolean();
-            p.setBackground(a ? gradientPill(accent) : ripple(0xFFEFEEEC, 99));
+            p.setBackground(a ? gradientPill(accent) : ripple(TRACK, 99));
             ic.setImageTintList(ColorStateList.valueOf(a ? Color.WHITE : TEXT));
             l.setTextColor(a ? Color.WHITE : TEXT);
         });
@@ -535,174 +540,251 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Yerel ağ tanısı ya da EWPE trafiğini MQTT'de dinleme; sonuç kopyalanabilir metin. */
-    void diag(boolean listen) {
-        if (!ac.cloud.ready()) { toast("Önce Bulut girişi yap"); return; }
-        if (listen) {
-            new AlertDialog.Builder(this).setTitle("3 dakika dinlenecek")
-                    .setMessage("Şimdi EWPE Smart'ı aç (giriş yapman gerekebilir) ve sırayla: zamanlayıcı ekle (birkaç gün, mod, "
-                            + "sıcaklık seç), birini kapatıp aç, birini sil. Sonra buraya dön; 3 dakika dolunca sonuç açılır.")
-                    .setPositiveButton("Başlat", (d, w) -> runDiag(true)).setNegativeButton("İptal", null).show();
-        } else runDiag(false);
-    }
-
-    void runDiag(boolean listen) {
-        toast(listen ? "Dinleniyor… EWPE'ye geç" : "Tanı çalışıyor…");
-        io.execute(() -> {
-            StringBuilder o = new StringBuilder();
-            if (listen) o.append(ac.cloud.listen(180));
-            else o.append(ac.localDiag()).append("kayıtlı IP: ").append(ac.p.getString("ip", "-")).append(", yol: ").append(ac.via()).append('\n');
-            String out = o.toString();
-            ui.post(() -> {
-                TextView t = text(out, 11, TEXT);
-                t.setTextIsSelectable(true);
-                t.setPadding(dp(20), dp(8), dp(20), dp(8));
-                ScrollView sv = new ScrollView(this);
-                sv.addView(t);
-                new AlertDialog.Builder(this).setTitle("Tanı sonucu").setView(sv)
-                        .setPositiveButton("Kopyala", (d, w) -> {
-                            getSystemService(android.content.ClipboardManager.class)
-                                    .setPrimaryClip(android.content.ClipData.newPlainText("tanı", out));
-                            toast("Kopyalandı, sohbete yapıştır");
-                        })
-                        .setNegativeButton("Kapat", null).show();
-            });
-        });
-    }
-
     static final String[] DAYS = {"Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"};
+    static final int BLUE = 0xFF6FA8EE; // EWPE zamanlayıcı mavisi
 
+    android.app.Dialog timerPage;
+    LinearLayout timerBody;
+    boolean manage;
+
+    /** EWPE gibi tam ekran "Tüm zamanlayıcılar": liste, Yönet (silme), altta Ekle. */
     void openTimers() {
         if (!ac.paired()) { toast("Önce klimaya bağlan"); return; }
-        toast("Zamanlayıcılar yükleniyor…");
+        manage = false;
+        timerBody = new LinearLayout(this);
+        timerBody.setOrientation(LinearLayout.VERTICAL);
+        timerBody.setPadding(dp(16), dp(8), dp(16), dp(8));
+        TextView mg = text("Yönet", 16, SUB);
+        mg.setPadding(dp(12), dp(12), dp(12), dp(12));
+        mg.setOnClickListener(v -> { manage = !manage; mg.setText(manage ? "Bitti" : "Yönet"); loadTimers(); });
+        timerPage = page("Tüm zamanlayıcılar", mg, timerBody, bigButton("Ekle", BLUE, v -> editTimer(null)));
+        timerPage.show();
+        loadTimers();
+    }
+
+    void loadTimers() {
         io.execute(() -> {
             try {
-                JSONArray list = ac.timers();
-                ui.post(() -> showTimers(list == null ? new JSONArray() : list));
-            } catch (Exception e) { ui.post(() -> toast("Okunamadı: " + e.getMessage())); }
+                JSONArray l = ac.timers();
+                ui.post(() -> showTimers(l == null ? new JSONArray() : l));
+            } catch (Exception e) { ui.post(() -> { showTimers(new JSONArray()); toast("Okunamadı: " + e.getMessage()); }); }
         });
     }
 
     void showTimers(JSONArray list) {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(8), dp(20), dp(8));
-        if (list.length() == 0) l.addView(text("Kayıtlı zamanlayıcı yok.", 14, SUB));
+        timerBody.removeAllViews();
+        if (list.length() == 0) {
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            ImageView ic = icon(R.drawable.ic_timer, dark ? 0xFF3A4A66 : 0xFFC5D6EE);
+            empty.addView(ic, new LinearLayout.LayoutParams(dp(120), dp(120)));
+            TextView t = text("Henüz zamanlayıcı yok", 16, SUB);
+            t.setPadding(0, dp(20), 0, 0);
+            empty.addView(t);
+            timerBody.addView(empty, new LinearLayout.LayoutParams(-1, dp(480)));
+            return;
+        }
         for (int i = 0; i < list.length(); i++) {
             JSONObject t = list.optJSONObject(i);
-            LinearLayout r = row();
-            r.setPadding(0, dp(10), 0, dp(10));
-            int on = t.optJSONArray("cmd").optJSONObject(0).optJSONArray("p").optInt(0);
-            TextView tv = text(String.format("%02d:%02d  %s  %s", t.optInt("hr"), t.optInt("min"),
-                    days(t.optJSONArray("week")), on == 1 ? "Aç" : "Kapat"),
-                    15, t.optInt("enable") == 0 ? TEXT : SUB);
-            tv.setOnClickListener(v -> editTimer(t));
-            r.addView(tv, weight());
-            r.addView(text(t.optInt("enable") == 0 ? "Etkin" : "Kapalı", 12, SUB));
-            l.addView(r);
+            int on = powOf(t);
+            LinearLayout c = row();
+            c.setPadding(dp(20), dp(16), dp(16), dp(16));
+            c.setBackground(ripple(CARD, 18));
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
+            left.addView(text(String.format("%02d:%02d", t.optInt("hr"), t.optInt("min")), 30, TEXT));
+            left.addView(text(days(t.optJSONArray("week")) + "  ·  " + (on == 1 ? "Aç" : "Kapat"), 14, SUB));
+            c.addView(left, weight());
+            if (manage) {
+                TextView del = text("Sil", 16, 0xFFE5484D);
+                del.setPadding(dp(12), dp(8), dp(4), dp(8));
+                del.setOnClickListener(v -> timerOp(() -> ac.timerDelete(t.optInt("id")), "Silindi"));
+                c.addView(del);
+            } else {
+                Switch sw = new Switch(this);
+                sw.setChecked(t.optInt("enable") == 0);
+                sw.setOnCheckedChangeListener((b, en) -> timerOp(() -> ac.timerSave(t.put("enable", en ? 0 : 1), false), null));
+                c.addView(sw);
+                c.setOnClickListener(v -> editTimer(t));
+            }
+            timerBody.addView(c, margin(-1, dp(12)));
         }
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Zamanlayıcı").setView(wrap(l))
-                .setPositiveButton("Ekle", (x, w) -> editTimer(null)).setNegativeButton("Kapat", null).show();
-        d.getClass();
     }
 
-    /** t null ise yeni; aksi halde düzenleme. Cihaz yalnız aç/kapat saklar. */
+    interface Op { void run() throws Exception; }
+
+    void timerOp(Op op, String done) {
+        io.execute(() -> {
+            try { op.run(); ui.post(() -> { if (done != null) toast(done); loadTimers(); }); }
+            catch (Exception e) { ui.post(() -> { toast("Hata: " + e.getMessage()); loadTimers(); }); }
+        });
+    }
+
+    static int powOf(JSONObject t) {
+        JSONArray c = t.optJSONArray("cmd");
+        JSONObject o = c != null ? c.optJSONObject(0) : t.optJSONObject("cmd"); // bazı firmware'ler obje döner
+        return o == null ? 0 : o.optJSONArray("p").optInt(0);
+    }
+
+    /** t null ise yeni. Cihaz zamanlayıcısı yalnız aç/kapat saklar (firmware sınırı). */
     void editTimer(JSONObject t) {
         boolean isNew = t == null;
-        TimePicker tp = new TimePicker(this);
-        tp.setIs24HourView(true);
-        if (!isNew) { tp.setHour(t.optInt("hr")); tp.setMinute(t.optInt("min")); }
-        final boolean[] wk = new boolean[7];
+        android.widget.NumberPicker h = wheel(23, isNew ? java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) : t.optInt("hr"));
+        android.widget.NumberPicker m = wheel(59, isNew ? java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE) : t.optInt("min"));
+        LinearLayout time = row();
+        time.setGravity(Gravity.CENTER);
+        time.addView(h);
+        time.addView(text(":", 30, TEXT));
+        time.addView(m);
+
+        boolean[] wk = new boolean[7];
         if (!isNew) for (int i = 0; i < 7; i++) wk[i] = t.optJSONArray("week").optInt(i) == 1;
         LinearLayout days = row();
         for (int i = 0; i < 7; i++) {
-            final int idx = i;
-            TextView c = chip(DAYS[i], wk[i]);
-            c.setOnClickListener(v -> { wk[idx] = !wk[idx]; ((TextView) v).setBackground(round(wk[idx] ? 0xFF4E95F0 : IDLE, 16)); c.setTextColor(wk[idx] ? 0xFFFFFFFF : TEXT); });
-            days.addView(c, weight());
+            int idx = i;
+            TextView c = choice(DAYS[i], wk[i]);
+            c.setOnClickListener(v -> { wk[idx] = !wk[idx]; paintChoice(c, wk[idx]); });
+            days.addView(c);
         }
-        int curOn = isNew ? 1 : t.optJSONArray("cmd").optJSONObject(0).optJSONArray("p").optInt(0);
-        final int[] onOff = {curOn};
+        int[] pow = {isNew ? 1 : powOf(t)};
         LinearLayout act = row();
-        TextView aOn = chip("Aç", curOn == 1), aOff = chip("Kapat", curOn == 0);
-        aOn.setOnClickListener(v -> { onOff[0] = 1; aOn.setBackground(round(0xFF4CB98E, 16)); aOn.setTextColor(0xFFFFFFFF); aOff.setBackground(round(IDLE, 16)); aOff.setTextColor(TEXT); });
-        aOff.setOnClickListener(v -> { onOff[0] = 0; aOff.setBackground(round(0xFFF58A5E, 16)); aOff.setTextColor(0xFFFFFFFF); aOn.setBackground(round(IDLE, 16)); aOn.setTextColor(TEXT); });
-        act.addView(aOn, weight()); act.addView(aOff, weight());
-        Switch en = new Switch(this);
-        en.setText("Etkin");
-        en.setChecked(isNew || t.optInt("enable") == 0);
+        TextView aOn = choice("Aç", pow[0] == 1), aOff = choice("Kapat", pow[0] == 0);
+        aOn.setOnClickListener(v -> { pow[0] = 1; paintChoice(aOn, true); paintChoice(aOff, false); });
+        aOff.setOnClickListener(v -> { pow[0] = 0; paintChoice(aOff, true); paintChoice(aOn, false); });
+        act.addView(aOn);
+        act.addView(aOff);
 
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(16), dp(8), dp(16), dp(8));
-        l.addView(tp);
-        l.addView(text("Günler (seçilmezse her gün)", 12, SUB));
-        l.addView(days);
-        l.addView(text("İşlem", 12, SUB));
-        l.addView(act);
-        l.addView(en);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), dp(8), dp(16), dp(8));
+        LinearLayout tc = card();
+        tc.addView(time);
+        body.addView(tc);
+        body.addView(section("Tekrar (seçilmezse her gün)", days));
+        body.addView(section("İşlem", act));
 
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(isNew ? "Yeni zamanlayıcı" : "Düzenle")
-                .setView(wrap(l))
-                .setPositiveButton("Kaydet", (x, w) -> saveTimer(isNew, isNew ? -1 : t.optInt("id"), tp.getHour(), tp.getMinute(), wk, onOff[0], en.isChecked()))
-                .setNegativeButton("İptal", null);
-        if (!isNew) b.setNeutralButton("Sil", (x, w) -> delTimer(t.optInt("id")));
-        b.show();
-    }
-
-    void saveTimer(boolean isNew, int id, int hr, int min, boolean[] wk, int on, boolean enabled) {
-        io.execute(() -> {
-            try {
+        android.app.Dialog[] d = new android.app.Dialog[1];
+        TextView save = text("Kaydet", 16, BLUE);
+        save.setPadding(dp(12), dp(12), dp(12), dp(12));
+        save.setOnClickListener(v -> {
+            d[0].dismiss();
+            timerOp(() -> {
                 JSONArray week = new JSONArray();
                 boolean any = false;
-                for (boolean d : wk) any |= d;
-                for (boolean d : wk) week.put(any ? (d ? 1 : 0) : 1);
-                int slot = id;
-                if (isNew) {
-                    boolean[] used = new boolean[10];
-                    JSONArray cur = ac.timers();
-                    if (cur != null) for (int i = 0; i < cur.length(); i++) used[cur.optJSONObject(i).optInt("id")] = true;
-                    slot = 0; while (slot < 10 && used[slot]) slot++;
-                    if (slot == 10) { ui.post(() -> toast("10 zamanlayıcı dolu")); return; }
-                }
-                JSONObject body = new JSONObject().put("id", slot).put("enable", enabled ? 0 : 1)
-                        .put("hr", hr).put("min", min).put("sec", 0)
-                        .put("name", String.format("%02d:%02d", hr, min)).put("week", week)
-                        .put("cmd", new JSONArray().put(new JSONObject()
-                                .put("mac", new JSONArray().put(ac.mac())).put("opt", new JSONArray().put("Pow"))
-                                .put("p", new JSONArray().put(on))));
-                ac.timerSave(body, isNew);
-                ui.post(() -> { toast("Kaydedildi"); openTimers(); });
-            } catch (Exception e) { ui.post(() -> toast("Kaydedilemedi: " + e.getMessage())); }
+                for (boolean x : wk) any |= x;
+                for (boolean x : wk) week.put(!any || x ? 1 : 0);
+                int id = isNew ? freeSlot() : t.optInt("id");
+                ac.timerSave(new JSONObject().put("id", id).put("enable", isNew ? 0 : t.optInt("enable"))
+                        .put("hr", h.getValue()).put("min", m.getValue()).put("sec", 0)
+                        .put("name", String.format("%02d:%02d", h.getValue(), m.getValue())).put("week", week)
+                        .put("cmd", new JSONArray().put(new JSONObject().put("mac", new JSONArray().put(ac.mac()))
+                                .put("opt", new JSONArray().put("Pow")).put("p", new JSONArray().put(pow[0])))), isNew);
+            }, "Kaydedildi");
         });
+        View bottom = isNew ? null : bigButton("Sil", 0xFFE5484D, v -> {
+            d[0].dismiss();
+            timerOp(() -> ac.timerDelete(t.optInt("id")), "Silindi");
+        });
+        d[0] = page(isNew ? "Zamanlayıcı ekle" : "Zamanlayıcıyı düzenle", save, body, bottom);
+        d[0].show();
     }
 
-    void delTimer(int id) {
-        io.execute(() -> {
-            try { ac.timerDelete(id); ui.post(() -> { toast("Silindi"); openTimers(); }); }
-            catch (Exception e) { ui.post(() -> toast("Silinemedi: " + e.getMessage())); }
-        });
+    int freeSlot() throws Exception {
+        boolean[] used = new boolean[10];
+        JSONArray cur = ac.timers();
+        if (cur != null) for (int i = 0; i < cur.length(); i++) used[clamp(cur.optJSONObject(i).optInt("id"), 10)] = true;
+        for (int i = 0; i < 10; i++) if (!used[i]) return i;
+        throw new Exception("10 zamanlayıcı dolu");
+    }
+
+    /** Tam ekran sayfa: geri okunu, ortada başlık, sağda eylem; kaydırılan gövde; altta sabit düğme. */
+    android.app.Dialog page(String title, View action, View body, View bottom) {
+        android.app.Dialog d = new android.app.Dialog(this, dark ? android.R.style.Theme_Material_NoActionBar
+                : android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackgroundColor(PAGE);
+        FrameLayout head = new FrameLayout(this);
+        ImageView back = icon(R.drawable.ic_back, TEXT);
+        back.setPadding(dp(12), dp(12), dp(12), dp(12));
+        back.setBackground(ripple(Color.TRANSPARENT, 99));
+        back.setContentDescription("Geri");
+        back.setOnClickListener(v -> d.dismiss());
+        head.addView(back, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
+        head.addView(text(title, 20, TEXT), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        if (action != null) head.addView(action, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        head.setPadding(dp(4), 0, dp(4), 0);
+        l.addView(head, new LinearLayout.LayoutParams(-1, dp(56)));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(body);
+        l.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (bottom != null) {
+            FrameLayout bf = new FrameLayout(this);
+            bf.setPadding(dp(24), dp(8), dp(24), dp(20));
+            bf.addView(bottom, new FrameLayout.LayoutParams(-1, dp(54)));
+            l.addView(bf);
+        }
+        d.setContentView(l);
+        d.getWindow().setStatusBarColor(PAGE);
+        d.getWindow().setNavigationBarColor(PAGE);
+        return d;
+    }
+
+    TextView bigButton(String s, int color, View.OnClickListener l) {
+        TextView b = text(s, 18, Color.WHITE);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(color, 99), null));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    android.widget.NumberPicker wheel(int max, int val) {
+        android.widget.NumberPicker n = new android.widget.NumberPicker(this);
+        n.setMinValue(0);
+        n.setMaxValue(max);
+        n.setValue(val);
+        n.setFormatter(v -> String.format("%02d", v));
+        n.setPadding(dp(16), 0, dp(16), 0);
+        return n;
+    }
+
+    View section(String title, View content) {
+        LinearLayout c = card();
+        c.setPadding(dp(16), dp(12), dp(16), dp(16));
+        TextView t = text(title, 14, SUB);
+        t.setPadding(dp(4), 0, 0, dp(10));
+        c.addView(t);
+        c.addView(content);
+        LinearLayout w = new LinearLayout(this);
+        w.addView(c, new LinearLayout.LayoutParams(-1, -2));
+        w.setPadding(0, dp(12), 0, 0);
+        return w;
+    }
+
+    TextView choice(String s, boolean on) {
+        TextView t = text(s, 14, TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(10), 0, dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        t.setLayoutParams(lp);
+        paintChoice(t, on);
+        return t;
+    }
+
+    void paintChoice(TextView t, boolean on) {
+        t.setBackground(round(on ? BLUE : IDLE, 99));
+        t.setTextColor(on ? Color.WHITE : TEXT);
     }
 
     String days(JSONArray week) {
         if (week == null) return "Her gün";
-        int n = 0; StringBuilder s = new StringBuilder();
-        for (int i = 0; i < 7; i++) if (week.optInt(i) == 1) { n++; s.append(DAYS[i]).append(' '); }
-        return n == 0 || n == 7 ? "Her gün" : s.toString().trim();
+        int n = 0;
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < 7; i++) if (week.optInt(i) == 1) { n++; s.append(s.length() > 0 ? ", " : "").append(DAYS[i]); }
+        return n == 0 || n == 7 ? "Her gün" : n == 5 && week.optInt(0) == 0 && week.optInt(6) == 0 ? "Hafta içi" : s.toString();
     }
-
-    TextView chip(String s, boolean on) {
-        TextView t = text(s, 13, on ? 0xFFFFFFFF : TEXT);
-        t.setGravity(android.view.Gravity.CENTER);
-        t.setPadding(dp(4), dp(8), dp(4), dp(8));
-        t.setBackground(round(on ? 0xFF4E95F0 : IDLE, 16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-        lp.setMargins(dp(3), 0, dp(3), 0);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
-    ScrollView wrap(View v) { ScrollView s = new ScrollView(this); s.addView(v); return s; }
 
     void scan(String remote) {
         toast("Aranıyor…");
@@ -756,9 +838,9 @@ public class MainActivity extends Activity {
     }
 
     View soft(int res, View.OnClickListener l, String desc) {
-        ImageView i = icon(res, 0xFF5B616B);
+        ImageView i = icon(res, dark ? 0xFFB0B0B0 : 0xFF5B616B);
         i.setPadding(dp(24), dp(24), dp(24), dp(24));
-        i.setBackground(ripple(0x99FFFFFF, 99));
+        i.setBackground(ripple(dark ? 0xFF242426 : 0x99FFFFFF, 99));
         i.setLayoutParams(new LinearLayout.LayoutParams(dp(80), dp(80)));
         i.setOnClickListener(l);
         i.setContentDescription(desc);
@@ -822,13 +904,15 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    static int mix(int a, int b, float f) { return (int) new ArgbEvaluator().evaluate(1 - f, a, b); }
+
     static int lighten(int c) {
         return Color.rgb(Color.red(c) + (255 - Color.red(c)) * 2 / 5, Color.green(c) + (255 - Color.green(c)) * 2 / 5,
                 Color.blue(c) + (255 - Color.blue(c)) * 2 / 5);
     }
 
     RippleDrawable ripple(int color, int radiusDp) {
-        return new RippleDrawable(ColorStateList.valueOf(0x22000000), round(color, radiusDp), round(Color.WHITE, radiusDp));
+        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x33FFFFFF : 0x22000000), round(color, radiusDp), round(Color.WHITE, radiusDp));
     }
 
     LinearLayout.LayoutParams margin(int w, int top) {
