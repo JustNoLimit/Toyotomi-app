@@ -1,4 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#E60012" android:pathData="M33,32h42v11H60v35H48V43H33z" />
+    <!-- toyotomi.jp logo.svg içindeki T, 2.4x büyütülüp ortalandı -->
+    <group android:scaleX="2.4" android:scaleY="2.4" android:translateX="34.32" android:translateY="0.74">
+        <path android:fillColor="#D30035" android:pathData="M.942 13.297L0 17.821h5.364c-.263 1.011-2.85 13.265-2.85 13.265h5.3s2.754-12.64 2.915-13.265h5.308l.946-4.521z" />
+    </group>
 </vector>
