@@ -11,6 +11,8 @@ EWPE Smart yerine hafif Android uygulaması (Toyotomi Gosai ve diğer Gree taban
 
 **Görünüm:** EWPE düzeni, telefonun temasına göre açık/karanlık, animasyonlu küre.
 
+**İndir:** [apk/Gosai.apk](apk/Gosai.apk)
+
 ## Kurulum
 1. Klima EWPE Smart ile Wi-Fi'a bağlanmış olmalı (bir kez). Router'da klimaya sabit IP ver.
 2. APK'yı kur → ⋮ → "Ağda ara" ya da IP gir → "Eşleş" (evde, aynı Wi-Fi'da).
