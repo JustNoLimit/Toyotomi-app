@@ -152,6 +152,22 @@ final class Cloud {
 
     JSONObject set(JSONObject params) throws Exception { return request(params); }
 
+    /** Zamanlayıcı ham gövdesi; token düşerse bir kez yeniden giriş. */
+    JSONObject timer(JSONObject body, String want) throws Exception {
+        try { return timerSend(body, want); }
+        catch (Exception e) { login(); return timerSend(body, want); }
+    }
+
+    private JSONObject timerSend(JSONObject body, String want) throws Exception {
+        String mac = p.getString("cmac", "");
+        JSONObject req = new JSONObject().put("op", "pack1").put("mac", mac).put("key", p.getString("ckey", ""))
+                .put("gcm", p.getBoolean("cgcm", false)).put("uid", p.getLong("uid", 0)).put("body", body);
+        boolean mqtt = mqttVersion(p.getString("cver", ""));
+        if (mqtt) req.put("cid", String.valueOf(1_000_000_000L + new SecureRandom().nextInt(899_999_999)));
+        String pack = Ac.call(req).getString("pack");
+        return mqtt ? mqtt(mac, pack, want) : unpack(gateway(mac, pack));
+    }
+
     /** Token süresi dolduysa bir kez yeniden giriş yapıp tekrar dener. */
     private JSONObject request(JSONObject params) throws Exception {
         try { return send(params); }

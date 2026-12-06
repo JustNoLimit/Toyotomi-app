@@ -293,6 +293,15 @@ pub fn handle(req: &str) -> String {
                 }
                 Ok(json!({ "packs": out }))
             }
+            // zamanlayıcı vb. ham gövde — yerel UDP, cihaz anahtarı
+            "lan" => exchange(s("ip"), &pack(s("mac"), s("key"), gcm, 0, &q["body"])?, Some(s("key"))),
+            // zamanlayıcı vb. ham gövde — bulut için tek zarf üret
+            "pack1" => {
+                let mut v = pack(s("mac"), s("key"), gcm, 0, &q["body"])?;
+                v["uid"] = q["uid"].clone();
+                v["cid"] = q.get("cid").cloned().unwrap_or("app".into());
+                Ok(json!({ "pack": v.to_string() }))
+            }
             // tanı: önce cihaz anahtarı, olmazsa genel anahtar; iç JSON olduğu gibi
             "open_any" => {
                 let v: Value = serde_json::from_str(s("msg")).map_err(e)?;

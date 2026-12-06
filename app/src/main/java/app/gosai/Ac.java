@@ -19,6 +19,8 @@ final class Ac {
 
     String name() { return p.getString("name", p.getString("cname", "Klima")); }
 
+    String mac() { String m = p.getString("mac", ""); return m.isEmpty() ? p.getString("cmac", "") : m; }
+
     JSONObject last() {
         try { return new JSONObject(p.getString("last", "{}")); } catch (Exception e) { return new JSONObject(); }
     }
@@ -53,6 +55,36 @@ final class Ac {
     }
 
     String via() { return p.getString("via", ""); }
+
+    /** Zamanlayıcı ham gövdesini (setT/queryT/updateT/deleteT) ip/remote/cloud sırasıyla gönderir. */
+    JSONObject timer(JSONObject body, String want) throws Exception {
+        java.util.List<String> ways = new java.util.ArrayList<>();
+        if (p.contains("key")) { ways.add("ip"); ways.add("remote"); }
+        if (cloud.ready()) ways.add("cloud");
+        String via = p.getString("via", "ip");
+        if (ways.remove(via)) ways.add(0, via);
+        Exception last = new Exception("bağlantı ayarı yok");
+        for (String w : ways) {
+            try {
+                if (w.equals("cloud")) return cloud.timer(body, want);
+                String host = p.getString(w, "");
+                if (host.isEmpty()) continue;
+                return call(new JSONObject().put("op", "lan").put("ip", host).put("mac", p.getString("mac", ""))
+                        .put("key", p.getString("key", "")).put("gcm", p.getBoolean("gcm", false)).put("body", body));
+            } catch (Exception e) { last = e; }
+        }
+        throw last;
+    }
+
+    JSONArray timers() throws Exception {
+        return timer(new JSONObject().put("t", "queryT").put("index", 0).put("count", 10), "listT").optJSONArray("list");
+    }
+
+    void timerSave(JSONObject t, boolean isNew) throws Exception {
+        timer(t.put("t", isNew ? "setT" : "updateT").put("tz", 3), "resT");
+    }
+
+    void timerDelete(int id) throws Exception { timer(new JSONObject().put("t", "deleteT").put("id", id), "resT"); }
 
     JSONObject status() throws Exception {
         JSONObject s = run("status", new JSONObject());

@@ -21,6 +21,8 @@ import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TimePicker;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
@@ -164,8 +166,7 @@ public class MainActivity extends Activity {
         buttons.addView(roundButton(R.drawable.ic_power, "Güç", () -> on(), () -> send("Pow", on() ? 0 : 1)), weight());
         buttons.addView(roundButton(R.drawable.ic_grid, "Mod", () -> false, () -> toggle(modePanel)), weight());
         buttons.addView(roundButton(R.drawable.ic_fan, "Fan ve Yön", () -> false, () -> toggle(windPanel)), weight());
-        buttons.addView(roundButton(R.drawable.ic_timer, "Zamanlayıcı", () -> false,
-                () -> toast("Zamanlayıcı: EWPE paket kaydı bekleniyor")), weight());
+        buttons.addView(roundButton(R.drawable.ic_timer, "Zamanlayıcı", () -> false, this::openTimers), weight());
         main.addView(buttons);
         root.addView(main, margin(-1, dp(24)));
 
@@ -568,6 +569,140 @@ public class MainActivity extends Activity {
             });
         });
     }
+
+    static final String[] DAYS = {"Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"};
+
+    void openTimers() {
+        if (!ac.paired()) { toast("Önce klimaya bağlan"); return; }
+        toast("Zamanlayıcılar yükleniyor…");
+        io.execute(() -> {
+            try {
+                JSONArray list = ac.timers();
+                ui.post(() -> showTimers(list == null ? new JSONArray() : list));
+            } catch (Exception e) { ui.post(() -> toast("Okunamadı: " + e.getMessage())); }
+        });
+    }
+
+    void showTimers(JSONArray list) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(8), dp(20), dp(8));
+        if (list.length() == 0) l.addView(text("Kayıtlı zamanlayıcı yok.", 14, SUB));
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject t = list.optJSONObject(i);
+            LinearLayout r = row();
+            r.setPadding(0, dp(10), 0, dp(10));
+            int on = t.optJSONArray("cmd").optJSONObject(0).optJSONArray("p").optInt(0);
+            TextView tv = text(String.format("%02d:%02d  %s  %s", t.optInt("hr"), t.optInt("min"),
+                    days(t.optJSONArray("week")), on == 1 ? "Aç" : "Kapat"),
+                    15, t.optInt("enable") == 0 ? TEXT : SUB);
+            tv.setOnClickListener(v -> editTimer(t));
+            r.addView(tv, weight());
+            r.addView(text(t.optInt("enable") == 0 ? "Etkin" : "Kapalı", 12, SUB));
+            l.addView(r);
+        }
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Zamanlayıcı").setView(wrap(l))
+                .setPositiveButton("Ekle", (x, w) -> editTimer(null)).setNegativeButton("Kapat", null).show();
+        d.getClass();
+    }
+
+    /** t null ise yeni; aksi halde düzenleme. Cihaz yalnız aç/kapat saklar. */
+    void editTimer(JSONObject t) {
+        boolean isNew = t == null;
+        TimePicker tp = new TimePicker(this);
+        tp.setIs24HourView(true);
+        if (!isNew) { tp.setHour(t.optInt("hr")); tp.setMinute(t.optInt("min")); }
+        final boolean[] wk = new boolean[7];
+        if (!isNew) for (int i = 0; i < 7; i++) wk[i] = t.optJSONArray("week").optInt(i) == 1;
+        LinearLayout days = row();
+        for (int i = 0; i < 7; i++) {
+            final int idx = i;
+            TextView c = chip(DAYS[i], wk[i]);
+            c.setOnClickListener(v -> { wk[idx] = !wk[idx]; ((TextView) v).setBackground(round(wk[idx] ? 0xFF4E95F0 : IDLE, 16)); c.setTextColor(wk[idx] ? 0xFFFFFFFF : TEXT); });
+            days.addView(c, weight());
+        }
+        int curOn = isNew ? 1 : t.optJSONArray("cmd").optJSONObject(0).optJSONArray("p").optInt(0);
+        final int[] onOff = {curOn};
+        LinearLayout act = row();
+        TextView aOn = chip("Aç", curOn == 1), aOff = chip("Kapat", curOn == 0);
+        aOn.setOnClickListener(v -> { onOff[0] = 1; aOn.setBackground(round(0xFF4CB98E, 16)); aOn.setTextColor(0xFFFFFFFF); aOff.setBackground(round(IDLE, 16)); aOff.setTextColor(TEXT); });
+        aOff.setOnClickListener(v -> { onOff[0] = 0; aOff.setBackground(round(0xFFF58A5E, 16)); aOff.setTextColor(0xFFFFFFFF); aOn.setBackground(round(IDLE, 16)); aOn.setTextColor(TEXT); });
+        act.addView(aOn, weight()); act.addView(aOff, weight());
+        Switch en = new Switch(this);
+        en.setText("Etkin");
+        en.setChecked(isNew || t.optInt("enable") == 0);
+
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(16), dp(8), dp(16), dp(8));
+        l.addView(tp);
+        l.addView(text("Günler (seçilmezse her gün)", 12, SUB));
+        l.addView(days);
+        l.addView(text("İşlem", 12, SUB));
+        l.addView(act);
+        l.addView(en);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(isNew ? "Yeni zamanlayıcı" : "Düzenle")
+                .setView(wrap(l))
+                .setPositiveButton("Kaydet", (x, w) -> saveTimer(isNew, isNew ? -1 : t.optInt("id"), tp.getHour(), tp.getMinute(), wk, onOff[0], en.isChecked()))
+                .setNegativeButton("İptal", null);
+        if (!isNew) b.setNeutralButton("Sil", (x, w) -> delTimer(t.optInt("id")));
+        b.show();
+    }
+
+    void saveTimer(boolean isNew, int id, int hr, int min, boolean[] wk, int on, boolean enabled) {
+        io.execute(() -> {
+            try {
+                JSONArray week = new JSONArray();
+                boolean any = false;
+                for (boolean d : wk) any |= d;
+                for (boolean d : wk) week.put(any ? (d ? 1 : 0) : 1);
+                int slot = id;
+                if (isNew) {
+                    boolean[] used = new boolean[10];
+                    JSONArray cur = ac.timers();
+                    if (cur != null) for (int i = 0; i < cur.length(); i++) used[cur.optJSONObject(i).optInt("id")] = true;
+                    slot = 0; while (slot < 10 && used[slot]) slot++;
+                    if (slot == 10) { ui.post(() -> toast("10 zamanlayıcı dolu")); return; }
+                }
+                JSONObject body = new JSONObject().put("id", slot).put("enable", enabled ? 0 : 1)
+                        .put("hr", hr).put("min", min).put("sec", 0)
+                        .put("name", String.format("%02d:%02d", hr, min)).put("week", week)
+                        .put("cmd", new JSONArray().put(new JSONObject()
+                                .put("mac", new JSONArray().put(ac.mac())).put("opt", new JSONArray().put("Pow"))
+                                .put("p", new JSONArray().put(on))));
+                ac.timerSave(body, isNew);
+                ui.post(() -> { toast("Kaydedildi"); openTimers(); });
+            } catch (Exception e) { ui.post(() -> toast("Kaydedilemedi: " + e.getMessage())); }
+        });
+    }
+
+    void delTimer(int id) {
+        io.execute(() -> {
+            try { ac.timerDelete(id); ui.post(() -> { toast("Silindi"); openTimers(); }); }
+            catch (Exception e) { ui.post(() -> toast("Silinemedi: " + e.getMessage())); }
+        });
+    }
+
+    String days(JSONArray week) {
+        if (week == null) return "Her gün";
+        int n = 0; StringBuilder s = new StringBuilder();
+        for (int i = 0; i < 7; i++) if (week.optInt(i) == 1) { n++; s.append(DAYS[i]).append(' '); }
+        return n == 0 || n == 7 ? "Her gün" : s.toString().trim();
+    }
+
+    TextView chip(String s, boolean on) {
+        TextView t = text(s, 13, on ? 0xFFFFFFFF : TEXT);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
+        t.setBackground(round(on ? 0xFF4E95F0 : IDLE, 16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    ScrollView wrap(View v) { ScrollView s = new ScrollView(this); s.addView(v); return s; }
 
     void scan(String remote) {
         toast("Aranıyor…");
