@@ -3,41 +3,34 @@ package app.gosai;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.SweepGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import java.util.function.IntConsumer;
 
-/** 270° sıcaklık kadranı: sürükle ya da yaya dokun; bırakınca onSet çağrılır. */
+/** Işıklı küre + ince yay. Yaydaki tutamak sürüklenir; bırakınca onSet. */
 final class Dial extends View {
     static final int MIN = 16, MAX = 30;
     static final float START = 135, SWEEP = 270;
 
-    int value = 24, color = 0xFF3B82F6, track = 0x22FFFFFF, fg = Color.WHITE, sub = 0xFF8A93A3;
-    boolean on = true, known;
-    String top = "HEDEF", bottom = "";
+    int value = 24, color = 0xFFF58A5E, light = 0xFFFBD3A2;
+    boolean on = true, known, dragging;
+    String label = "";
     IntConsumer onSet = v -> { };
 
-    private final Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG), knob = new Paint(Paint.ANTI_ALIAS_FLAG),
-            big = new Paint(Paint.ANTI_ALIAS_FLAG), small = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
-    boolean dragging;
 
     Dial(Context c) {
         super(c);
-        arc.setStyle(Paint.Style.STROKE);
-        arc.setStrokeCap(Paint.Cap.ROUND);
-        big.setTextAlign(Paint.Align.CENTER);
-        big.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        small.setTextAlign(Paint.Align.CENTER);
-        small.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        small.setLetterSpacing(0.12f);
-        setContentDescription("Sıcaklık kadranı");
+        t.setTextAlign(Paint.Align.CENTER);
+        t.setColor(Color.WHITE);
+        setContentDescription("Sıcaklık");
     }
 
     @Override protected void onMeasure(int w, int h) {
@@ -46,59 +39,56 @@ final class Dial extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        float s = getWidth(), cx = s / 2, cy = s / 2, stroke = s * 0.075f, rad = s / 2 - stroke;
-        r.set(cx - rad, cy - rad, cx + rad, cy + rad);
-        arc.setStrokeWidth(stroke);
-        arc.setShader(null);
-        arc.setColor(track);
-        c.drawArc(r, START, SWEEP, false, arc);
+        float s = getWidth(), cx = s / 2, cy = s / 2, orb = s * 0.31f, arc = s * 0.45f;
+        int col = on ? color : 0xFFB7BEC8, lig = on ? light : 0xFFE4E7EB;
 
-        float frac = (value - MIN) / (float) (MAX - MIN), sweep = Math.max(0.5f, SWEEP * frac);
-        int col = on ? color : sub;
-        SweepGradient g = new SweepGradient(cx, cy, new int[]{(col & 0x00FFFFFF) | 0x55000000, col, col},
-                new float[]{0, SWEEP / 360f, 1});
-        Matrix m = new Matrix();
-        m.setRotate(START, cx, cy);
-        g.setLocalMatrix(m);
-        arc.setShader(g);
-        c.drawArc(r, START, sweep, false, arc);
+        // dış hale
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new RadialGradient(cx, cy, orb * 1.45f, new int[]{(col & 0xFFFFFF) | 0x66000000, col & 0xFFFFFF},
+                new float[]{0.6f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, orb * 1.45f, p);
+        // küre: sol üstten aydınlık
+        p.setShader(new RadialGradient(cx - orb * 0.35f, cy - orb * 0.45f, orb * 1.9f, new int[]{lig, col, col},
+                new float[]{0f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, orb, p);
+        p.setShader(null);
 
-        // tutamak
-        double a = Math.toRadians(START + sweep);
-        float kx = cx + (float) (rad * Math.cos(a)), ky = cy + (float) (rad * Math.sin(a));
-        knob.setColor(0x33000000);
-        c.drawCircle(kx, ky + stroke * 0.08f, stroke * 0.72f, knob);
-        knob.setColor(Color.WHITE);
-        c.drawCircle(kx, ky, stroke * 0.68f, knob);
-        knob.setColor(col);
-        c.drawCircle(kx, ky, stroke * 0.36f, knob);
+        // yay
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(s * 0.008f);
+        p.setColor(0xE6FFFFFF);
+        r.set(cx - arc, cy - arc, cx + arc, cy + arc);
+        c.drawArc(r, START, SWEEP, false, p);
+        double a = Math.toRadians(START + SWEEP * (value - MIN) / (MAX - MIN));
+        float kx = cx + (float) (arc * Math.cos(a)), ky = cy + (float) (arc * Math.sin(a));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x80FFFFFF);
+        c.drawCircle(kx, ky, s * 0.05f, p);
+        p.setColor(Color.WHITE);
+        c.drawCircle(kx, ky, s * 0.032f, p);
 
         // metin
-        small.setTextSize(s * 0.042f);
-        small.setColor(sub);
-        c.drawText(top, cx, cy - s * 0.17f, small);
-        big.setTextSize(s * 0.27f);
-        big.setColor(on ? fg : sub);
-        String t = known ? String.valueOf(value) : "--";
-        c.drawText(t, cx, cy + s * 0.09f, big);
-        float tw = big.measureText(t);
-        big.setTextSize(s * 0.09f);
-        c.drawText("°", cx + tw / 2 + s * 0.03f, cy - s * 0.04f, big);
-        small.setTextSize(s * 0.05f);
-        small.setColor(on ? col : sub);
-        c.drawText(bottom, cx, cy + s * 0.2f, small);
-        small.setTextSize(s * 0.04f);
-        small.setColor(sub);
-        c.drawText(MIN + "°", cx - rad * 0.62f, cy + rad * 0.86f, small);
-        c.drawText(MAX + "°", cx + rad * 0.62f, cy + rad * 0.86f, small);
+        t.setTypeface(Typeface.DEFAULT);
+        t.setTextSize(s * 0.05f);
+        t.setAlpha(235);
+        c.drawText(label, cx, cy - orb * 0.42f, t);
+        t.setAlpha(255);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        t.setTextSize(s * 0.24f);
+        String v = known ? String.valueOf(value) : "--";
+        c.drawText(v, cx, cy + s * 0.1f, t);
+        float w = t.measureText(v);
+        t.setTextSize(s * 0.07f);
+        c.drawText("℃", cx + w / 2 + s * 0.045f, cy - s * 0.045f, t);
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         float cx = getWidth() / 2f, cy = getHeight() / 2f, dx = e.getX() - cx, dy = e.getY() - cy;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                // yalnız halkaya yakın dokunuş sürükler; ortaya dokunmak kaydırmayı bozmaz
-                if (Math.hypot(dx, dy) < getWidth() * 0.28) return false;
+                // yalnız yaya yakın dokunuş sürükler; küreye dokunmak kaydırmayı bozmaz
+                if (!on || Math.hypot(dx, dy) < getWidth() * 0.36) return false;
                 dragging = true;
                 getParent().requestDisallowInterceptTouchEvent(true);
             case MotionEvent.ACTION_MOVE:

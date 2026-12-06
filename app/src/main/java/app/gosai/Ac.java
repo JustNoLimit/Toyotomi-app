@@ -60,7 +60,11 @@ final class Ac {
         return s;
     }
 
-    void set(JSONObject params) throws Exception { run("set", new JSONObject().put("p", params)); }
+    void set(JSONObject params) throws Exception {
+        // "Ses" kapalıysa her komutla birlikte bip'i sustur (klima bu bayrağı durumda bildirmez)
+        if (!p.getBoolean("beep", true)) params.put("Buzzer_ON_OFF", 1);
+        run("set", new JSONObject().put("p", params));
+    }
 
     static JSONArray scan(String target) throws Exception {
         return call(new JSONObject().put("op", "scan").put("target", target)).getJSONArray("devices");

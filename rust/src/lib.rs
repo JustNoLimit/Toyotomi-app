@@ -201,9 +201,15 @@ fn cloud_cmds(p: &Map<String, Value>) -> Vec<Value> {
     }
     groups.extend(p.keys().filter(|k| !["Mod", "Pow"].contains(&k.as_str()) && !temp.contains(&k.as_str())).map(|k| vec![k]));
     groups.extend(p.keys().filter(|k| *k == "Pow").map(|k| vec![k]));
+    // bip bayrağı her komutla gitmeli, tek başına değil
+    let buzz = p.keys().find(|k| *k == "Buzzer_ON_OFF");
+    groups.retain(|g| g.len() != 1 || Some(g[0]) != buzz);
     groups
         .into_iter()
-        .map(|g| json!({"t": "cmd", "opt": g, "p": g.iter().map(|k| &p[k.as_str()]).collect::<Vec<_>>()}))
+        .map(|mut g| {
+            g.extend(buzz);
+            json!({"t": "cmd", "opt": g, "p": g.iter().map(|k| &p[k.as_str()]).collect::<Vec<_>>()})
+        })
         .collect()
 }
 
@@ -326,6 +332,9 @@ mod tests {
         let c = cloud_cmds(json!({"Pow": 1, "Lig": 0, "SetTem": 22, "Mod": 1}).as_object().unwrap());
         let opts: Vec<String> = c.iter().map(|x| x["opt"].to_string()).collect();
         assert_eq!(opts, [r#"["Mod"]"#, r#"["SetTem","TemRec","TemUn"]"#, r#"["Lig"]"#, r#"["Pow"]"#]);
+        let c = cloud_cmds(json!({"Pow": 1, "Buzzer_ON_OFF": 1}).as_object().unwrap());
+        assert_eq!(c[0]["opt"].to_string(), r#"["Pow","Buzzer_ON_OFF"]"#);
+        assert_eq!(c.len(), 1);
     }
 
     /// Sahte klima (ECB ve GCM) üzerinden tarama → eşleşme → komut → durum.
