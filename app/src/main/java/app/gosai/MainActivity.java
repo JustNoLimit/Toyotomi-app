@@ -40,8 +40,10 @@ public class MainActivity extends Activity {
     static final String[] SPEEDS = {"Düşük", "Orta-düşük", "Orta", "Orta-yüksek", "Yüksek"};
     // Mod sırası protokoldeki gibi: 0 oto, 1 soğutma, 2 nem, 3 fan, 4 ısıtma
     static final int[] MODE_ICON = {R.drawable.ic_auto, R.drawable.ic_cool, R.drawable.ic_dry, R.drawable.ic_fan, R.drawable.ic_heat};
-    static final int[] MODE_COLOR = {0xFF7C8CF0, 0xFF4E95F0, 0xFF3FB4D9, 0xFF4CB98E, 0xFFEE8A2C};
-    static final int[] MODE_LIGHT = {0xFFC9D0FB, 0xFFAFD3FB, 0xFFAEE3F3, 0xFFB2E6CF, 0xFFF6C044};
+    // EWPE: oto/nem/fan aynı mavi küre + turkuaz alt parıltı; soğutma açık mavi; ısıtma turuncu-sarı
+    static final int[] MODE_COLOR = {0xFF3A78D4, 0xFF4E95F0, 0xFF3A78D4, 0xFF3A78D4, 0xFFEE8A2C};
+    static final int[] MODE_LIGHT = {0xFF8DB6EE, 0xFFAFD3FB, 0xFF8DB6EE, 0xFF8DB6EE, 0xFFF6C044};
+    static final int[] MODE_GLOW = {0xFF2FB9A6, 0, 0xFF2FB9A6, 0xFF2FB9A6, 0};
     static final int[] MODE_BG = {0xFFF0F1FC, 0xFFECF3FC, 0xFFEAF6FA, 0xFFECF7F1, 0xFFFBEFE8};
     static final int[] PANEL_ORDER = {1, 4, 3, 2, 0}; // EWPE: Soğutma, Isıtma, Fan, Nem, Oto
     // telefon temasına göre (onCreate'te); tema değişince Activity yeniden kurulur
@@ -388,6 +390,7 @@ public class MainActivity extends Activity {
             dial.value = st.optInt("SetTem", 24);
         }
         dial.on = on();
+        dial.glow = on() ? MODE_GLOW[mode()] : 0;
         dial.label = on() ? Ac.MODES[mode()] + "  |  " + fanName() : "Kapalı";
 
         // durum çipleri: açık olan özellikler

@@ -19,6 +19,7 @@ final class Dial extends View {
     static final float START = 135, SWEEP = 270;
 
     int value = 24, color = 0xFFEE8A2C, light = 0xFFF6C044;
+    int glow; // 0 değilse kürenin altında ikinci renk parıltı
     boolean on = true, known, dragging;
     String label = "";
     IntConsumer onSet = v -> { };
@@ -49,10 +50,21 @@ final class Dial extends View {
         p.setShader(new RadialGradient(cx, cy, orb * 1.45f, new int[]{(col & 0xFFFFFF) | 0x66000000, col & 0xFFFFFF},
                 new float[]{0.6f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, orb * 1.45f, p);
+        if (glow != 0) {
+            float gy = cy + orb * 0.75f;
+            p.setShader(new RadialGradient(cx, gy, orb * 0.9f, new int[]{(glow & 0xFFFFFF) | 0x99000000, glow & 0xFFFFFF},
+                    null, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, gy, orb * 0.9f, p);
+        }
         // küre: sol üstten aydınlık
         p.setShader(new RadialGradient(cx - orb * 0.35f, cy - orb * 0.45f, orb * 1.9f, new int[]{lig, col, col},
                 new float[]{0f, 0.75f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, orb, p);
+        if (on && glow != 0) {
+            p.setShader(new RadialGradient(cx, cy + orb, orb * 0.8f, new int[]{(glow & 0xFFFFFF) | 0xAA000000, glow & 0xFFFFFF},
+                    null, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, orb, p);
+        }
         if (on) swirl(c, cx, cy, orb, col, lig);
         p.setShader(null);
 
