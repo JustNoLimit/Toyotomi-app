@@ -218,8 +218,9 @@ final class Cloud {
         String mac = p.getString("cmac", "");
         long end = System.currentTimeMillis() + seconds * 1000L;
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
-        try {
-            login();
+        try { login(); } catch (Exception e) { return o.append("giriş HATA ").append(e.getMessage()).toString(); }
+        // bağlantı koparsa (EWPE oturumu, arka plan kısıtı) süre dolana dek yeniden bağlan
+        while (System.currentTimeMillis() < end) {
             try (SSLSocket s = tls(MQTT, MQTT_PORT)) {
                 s.setSoTimeout(5000);
                 OutputStream out = s.getOutputStream();
@@ -228,7 +229,9 @@ final class Cloud {
                 // keepalive 0: uzun dinlemede ping gerekmesin
                 out.write(packet(0x10, str("MQTT"), new byte[]{4, (byte) 0xC2, 0, 0},
                         str(cid), str(String.valueOf(p.getLong("uid", 0))), str(p.getString("token", ""))));
-                o.append("bağlantı: ").append(expect(in, 2)[1]).append('\n');
+                int ack = expect(in, 2)[1];
+                o.append(f.format(new java.util.Date())).append(" bağlantı: ").append(ack).append('\n');
+                if (ack == 4 || ack == 5) { login(); continue; }
                 String[] topics = {"response/" + mac + "/#", "status/" + mac + "/#", "connect/" + mac, "request/" + mac};
                 java.io.ByteArrayOutputStream sub = new java.io.ByteArrayOutputStream();
                 sub.write(new byte[]{0, 1});
@@ -236,7 +239,7 @@ final class Cloud {
                 out.write(packet(0x82, sub.toByteArray()));
                 byte[] sa = expect(in, 9);
                 for (int i = 0; i < topics.length && i + 2 < sa.length; i++)
-                    o.append("abone ").append(topics[i]).append(": ").append(sa[i + 2] == (byte) 0x80 ? "RED" : "tamam").append('\n');
+                    if (sa[i + 2] == (byte) 0x80) o.append("abone RED ").append(topics[i]).append('\n');
                 while (System.currentTimeMillis() < end) {
                     int h;
                     try { h = in.readUnsignedByte(); } catch (java.net.SocketTimeoutException e) { continue; }
@@ -254,11 +257,16 @@ final class Cloud {
                                 .put("msg", msg).toString());
                         dec = "zarf t=" + env.optString("t") + " i=" + env.opt("i") + " → " + raw;
                     } catch (Exception e) { dec = msg.length() > 400 ? msg.substring(0, 400) + "…" : msg; }
+                    // tam durum dökümü uzun; zamanlayıcıyla ilgili olmayan tekrarları kısalt
+                    if (dec.contains("\"cols\"") && dec.length() > 600) dec = dec.substring(0, 120) + "… (" + dec.length() + " karakter)";
                     o.append(f.format(new java.util.Date())).append(' ').append(topic).append(": ").append(dec).append('\n');
                 }
                 out.write(new byte[]{(byte) 0xE0, 0});
+            } catch (Exception e) {
+                o.append(f.format(new java.util.Date())).append(" koptu: ").append(e.getMessage()).append('\n');
+                try { Thread.sleep(2000); } catch (InterruptedException ie) { break; }
             }
-        } catch (Exception e) { o.append("HATA ").append(e.getMessage()).append('\n'); }
+        }
         return o.toString();
     }
 

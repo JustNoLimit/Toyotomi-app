@@ -2,7 +2,18 @@
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::Aes128;
 use aes_gcm::{aead::AeadInPlace, Aes128Gcm, Nonce, Tag};
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use base64::{
+    alphabet,
+    engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
+    Engine,
+};
+// Cihaz son karakterde artık bitli/dolgusuz base64 gönderebiliyor; çözerken hoşgörülü ol.
+const B64: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new()
+        .with_decode_allow_trailing_bits(true)
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
 use serde_json::{json, Map, Value};
 use std::net::{ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -131,19 +142,20 @@ fn scan(target: &str, ms: u64) -> R<Value> {
 }
 
 fn bind(host: &str, mac: &str, gcm_first: bool) -> R<Value> {
+    let mut err = vec![];
     for gcm in [gcm_first, !gcm_first] {
         let (key, body) = if gcm {
             (KEY_GCM, json!({"cid": mac, "mac": mac, "t": "bind", "uid": 0}))
         } else {
             (KEY_ECB, json!({"mac": mac, "t": "bind", "uid": 0}))
         };
-        if let Ok(r) = exchange(host, &pack(mac, key, gcm, 1, &body)?, None) {
-            if r["t"] == "bindok" {
-                return Ok(json!({"key": r["key"], "gcm": gcm}));
-            }
+        match exchange(host, &pack(mac, key, gcm, 1, &body)?, None) {
+            Ok(r) if r["t"] == "bindok" => return Ok(json!({"key": r["key"], "gcm": gcm})),
+            Ok(r) => err.push(format!("{}: {r}", if gcm { "GCM" } else { "ECB" })),
+            Err(x) => err.push(format!("{}: {x}", if gcm { "GCM" } else { "ECB" })),
         }
     }
-    Err("eşleşme başarısız".into())
+    Err(format!("eşleşme başarısız ({})", err.join("; ")).into())
 }
 
 fn status(host: &str, mac: &str, key: &str, gcm: bool) -> R<Value> {
@@ -316,6 +328,9 @@ mod tests {
 
     #[test]
     fn roundtrip() {
+        // artık bitli son karakter ve eksik dolgu kabul
+        assert_eq!(B64.decode("QR==").unwrap(), b"A");
+        assert_eq!(B64.decode("QQ").unwrap(), b"A");
         for gcm in [false, true] {
             let k = if gcm { KEY_GCM } else { KEY_ECB };
             let (p, t) = encrypt(k, gcm, r#"{"t":"scan","x":"ü"}"#).unwrap();
