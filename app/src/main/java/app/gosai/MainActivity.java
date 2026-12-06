@@ -107,7 +107,13 @@ public class MainActivity extends Activity {
         more.setPadding(dp(10), dp(10), dp(10), dp(10));
         more.setBackground(ripple(Color.TRANSPARENT, 99));
         more.setContentDescription("Ayarlar");
-        more.setOnClickListener(v -> setup());
+        more.setOnClickListener(v -> {
+            android.widget.PopupMenu m = new android.widget.PopupMenu(this, v);
+            m.getMenu().add("Bağlantı ayarları");
+            m.getMenu().add("Tanı (zamanlayıcı keşfi)");
+            m.setOnMenuItemClickListener(i -> { if (i.getTitle().toString().startsWith("Tanı")) diag(); else setup(); return true; });
+            m.show();
+        });
         head.addView(more, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL));
         root.addView(head, new LinearLayout.LayoutParams(-1, dp(52)));
 
@@ -518,6 +524,34 @@ public class MainActivity extends Activity {
                 if (!ac.p.contains("key")) ac.autoLocal();
                 ui.post(() -> { toast("Bulut hazır"); ui.removeCallbacks(poll); ui.post(poll); });
             } catch (Exception e) { ui.post(() -> toast("Klimaya ulaşılamadı: " + e.getMessage())); }
+        });
+    }
+
+    /** Bulut zamanlayıcı uçlarını ve yerel ağı dener, sonucu kopyalanabilir metin olarak gösterir. */
+    void diag() {
+        if (!ac.cloud.ready()) { toast("Önce Bulut girişi yap"); return; }
+        toast("Tanı çalışıyor, ~30 sn…");
+        io.execute(() -> {
+            StringBuilder o = new StringBuilder(ac.cloud.diag());
+            o.append("\n== yerel ağ\n");
+            try { o.append("tarama: ").append(Ac.scan("255.255.255.255")).append('\n'); }
+            catch (Exception e) { o.append("tarama HATA ").append(e.getMessage()).append('\n'); }
+            o.append("kayıtlı IP: ").append(ac.p.getString("ip", "-")).append(", yol: ").append(ac.via()).append('\n');
+            String out = o.toString();
+            ui.post(() -> {
+                TextView t = text(out, 11, TEXT);
+                t.setTextIsSelectable(true);
+                t.setPadding(dp(20), dp(8), dp(20), dp(8));
+                ScrollView sv = new ScrollView(this);
+                sv.addView(t);
+                new AlertDialog.Builder(this).setTitle("Tanı sonucu").setView(sv)
+                        .setPositiveButton("Kopyala", (d, w) -> {
+                            getSystemService(android.content.ClipboardManager.class)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("tanı", out));
+                            toast("Kopyalandı, sohbete yapıştır");
+                        })
+                        .setNegativeButton("Kapat", null).show();
+            });
         });
     }
 

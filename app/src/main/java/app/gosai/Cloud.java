@@ -42,6 +42,13 @@ final class Cloud {
     // ---------- HTTP API ----------
 
     private JSONObject api(String path, JSONObject fields, String... sign) throws Exception {
+        JSONObject r = post(path, fields, sign);
+        if (r.has("r") && r.optInt("r") != 200) throw new Exception(r.optString("msg", "bulut hatası " + r.opt("r")));
+        return r.has("data") && r.opt("data") instanceof JSONObject ? r.getJSONObject("data") : r;
+    }
+
+    /** İmzalı istek; yanıt şifresi çözülmüş, "r" denetimi yok. Şifresiz yanıt gelirse {"raw": …}. */
+    private JSONObject post(String path, JSONObject fields, String... sign) throws Exception {
         JSONObject req = new JSONObject().put("op", "cloud_body").put("fields", fields).put("sign", new JSONArray(sign));
         if (fields.has("user")) req.put("h", p.getString("ch", ""));
         String body = Ac.call(req).getString("body");
@@ -54,10 +61,52 @@ final class Cloud {
         c.setRequestProperty("Charset", "utf-8");
         c.getOutputStream().write(body.getBytes(StandardCharsets.UTF_8));
         if (c.getResponseCode() != 200) throw new Exception("bulut HTTP " + c.getResponseCode());
-        String en = new JSONObject(read(c.getInputStream())).getString("enRes");
-        JSONObject r = Ac.call(new JSONObject().put("op", "cloud_open").put("enRes", en));
-        if (r.has("r") && r.optInt("r") != 200) throw new Exception(r.optString("msg", "bulut hatası " + r.opt("r")));
-        return r.has("data") && r.opt("data") instanceof JSONObject ? r.getJSONObject("data") : r;
+        String text = read(c.getInputStream());
+        JSONObject o;
+        try { o = new JSONObject(text); } catch (Exception e) { return new JSONObject().put("raw", text); }
+        if (!o.has("enRes")) return o;
+        return Ac.call(new JSONObject().put("op", "cloud_open").put("enRes", o.getString("enRes")));
+    }
+
+    // ---------- tanı (zamanlayıcı API'sini keşif) ----------
+
+    static final String[] PROBES = {
+            "GetCloudTimerOfHome", "GetCloudTimer", "GetCloudTimerOfDev", "GetCloudTimerList", "GetTimerOfHome",
+            "AddCloudTimer", "AddCloudTimerOfHome", "CreateCloudTimer", "NewCloudTimer", "SaveCloudTimer", "SetCloudTimer",
+            "ModCloudTimer", "ModCloudTimerOfHome", "ModifyCloudTimer", "UpdateCloudTimer", "EditCloudTimer",
+            "DelCloudTimer", "DelCloudTimerOfHome", "DeleteCloudTimer", "RemoveCloudTimer",
+            "EnableCloudTimer", "SwitchCloudTimer", "SetCloudTimerStatus", "ModCloudTimerStatus"};
+
+    /**
+     * Hesabın zamanlayıcılarını okur ve olası uçları yalnız {token, uid, homeId} ile dener:
+     * zamanlayıcı alanı gönderilmediği için ekleme/silme uçları bir şey değiştiremez, eksik alan hatası döner.
+     * Çıktıda token ve anahtarlar gizlenir.
+     */
+    String diag() {
+        StringBuilder o = new StringBuilder("Gosai tanı\n");
+        try {
+            login();
+            o.append("giriş: tamam\n");
+            JSONArray homes = api("/App/GetHomes", auth(), "token", "uid").getJSONArray("home");
+            for (int i = 0; i < homes.length(); i++) {
+                Object home = homes.getJSONObject(i).get("id");
+                o.append("\n== ev ").append(home).append('\n');
+                JSONObject devs = post("/App/GetDevsInRoomsOfHomeV2", auth().put("homeId", home), "token", "uid", "homeId");
+                o.append("cihazlar: ").append(clip(devs, 1500)).append('\n');
+                for (String e : PROBES) {
+                    String r;
+                    try { r = clip(post("/App/" + e, auth().put("homeId", home), "token", "uid", "homeId"), 900); }
+                    catch (Exception x) { r = "HATA " + x.getMessage(); }
+                    o.append(e).append(" → ").append(r).append('\n');
+                }
+            }
+        } catch (Exception e) { o.append("HATA ").append(e.getMessage()).append('\n'); }
+        return o.toString();
+    }
+
+    private static String clip(JSONObject r, int max) {
+        String s = r.toString().replaceAll("\"(token|key|ch|psw)\":\"[^\"]*\"", "\"$1\":\"***\"");
+        return s.length() > max ? s.substring(0, max) + "…" : s;
     }
 
     private void login() throws Exception {
