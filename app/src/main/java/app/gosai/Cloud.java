@@ -209,6 +209,59 @@ final class Cloud {
         return Ac.call(new JSONObject().put("op", "unpack").put("key", p.getString("ckey", "")).put("msg", msg));
     }
 
+    /**
+     * Tanı: klimanın kendi MQTT kanallarını (yanıt, durum, bağlantı; denemek için istek) dinler ve gelen paketleri
+     * cihaz anahtarıyla çözüp kaydeder. EWPE'nin gönderdiği zamanlayıcı komutunun biçimini görmek için.
+     */
+    String listen(int seconds) {
+        StringBuilder o = new StringBuilder("== MQTT dinleme (" + seconds + " sn)\n");
+        String mac = p.getString("cmac", "");
+        long end = System.currentTimeMillis() + seconds * 1000L;
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US);
+        try {
+            login();
+            try (SSLSocket s = tls(MQTT, MQTT_PORT)) {
+                s.setSoTimeout(5000);
+                OutputStream out = s.getOutputStream();
+                DataInputStream in = new DataInputStream(s.getInputStream());
+                String cid = String.format("app_%016x", new SecureRandom().nextLong());
+                // keepalive 0: uzun dinlemede ping gerekmesin
+                out.write(packet(0x10, str("MQTT"), new byte[]{4, (byte) 0xC2, 0, 0},
+                        str(cid), str(String.valueOf(p.getLong("uid", 0))), str(p.getString("token", ""))));
+                o.append("bağlantı: ").append(expect(in, 2)[1]).append('\n');
+                String[] topics = {"response/" + mac + "/#", "status/" + mac + "/#", "connect/" + mac, "request/" + mac};
+                java.io.ByteArrayOutputStream sub = new java.io.ByteArrayOutputStream();
+                sub.write(new byte[]{0, 1});
+                for (String t : topics) { byte[] b = str(t); sub.write(b, 0, b.length); sub.write(1); }
+                out.write(packet(0x82, sub.toByteArray()));
+                byte[] sa = expect(in, 9);
+                for (int i = 0; i < topics.length && i + 2 < sa.length; i++)
+                    o.append("abone ").append(topics[i]).append(": ").append(sa[i + 2] == (byte) 0x80 ? "RED" : "tamam").append('\n');
+                while (System.currentTimeMillis() < end) {
+                    int h;
+                    try { h = in.readUnsignedByte(); } catch (java.net.SocketTimeoutException e) { continue; }
+                    byte[] body = new byte[len(in)];
+                    in.readFully(body);
+                    if (h >> 4 != 3) continue;
+                    int tl = ((body[0] & 0xFF) << 8) | (body[1] & 0xFF), off = 2 + tl;
+                    String topic = new String(body, 2, tl, StandardCharsets.UTF_8);
+                    if (((h >> 1) & 3) > 0) { out.write(packet(0x40, new byte[]{body[off], body[off + 1]})); off += 2; }
+                    String msg = new String(body, off, body.length - off, StandardCharsets.UTF_8);
+                    String dec;
+                    try {
+                        JSONObject env = new JSONObject(msg);
+                        String raw = Native.call(new JSONObject().put("op", "open_any").put("key", p.getString("ckey", ""))
+                                .put("msg", msg).toString());
+                        dec = "zarf t=" + env.optString("t") + " i=" + env.opt("i") + " → " + raw;
+                    } catch (Exception e) { dec = msg.length() > 400 ? msg.substring(0, 400) + "…" : msg; }
+                    o.append(f.format(new java.util.Date())).append(' ').append(topic).append(": ").append(dec).append('\n');
+                }
+                out.write(new byte[]{(byte) 0xE0, 0});
+            }
+        } catch (Exception e) { o.append("HATA ").append(e.getMessage()).append('\n'); }
+        return o.toString();
+    }
+
     /** İstenen türde ("dat"/"res") yanıt gelene dek bekler; zaman aşımı TIMEOUT. */
     private JSONObject mqtt(String mac, String envelope, String want) throws Exception {
         try (SSLSocket s = tls(MQTT, MQTT_PORT)) {

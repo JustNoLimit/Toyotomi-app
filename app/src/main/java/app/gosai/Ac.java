@@ -117,4 +117,30 @@ final class Ac {
             }
         } catch (Exception ignored) { }
     }
+
+    /** Tanı: yerel ağda tarama → durum (bulut anahtarı, ECB/GCM) → eşleşme; her adımın sonucu. */
+    String localDiag() {
+        StringBuilder o = new StringBuilder("== yerel adımlar\n");
+        String mac = p.getString("cmac", ""), key = p.getString("ckey", "");
+        try {
+            JSONArray d = scan("255.255.255.255");
+            o.append("tarama: ").append(d).append('\n');
+            if (d.length() == 0) return o.toString();
+            String ip = d.getJSONObject(0).getString("ip");
+            try { o.append("tek hedef tarama: ").append(scan(ip)).append('\n'); }
+            catch (Exception e) { o.append("tek hedef tarama HATA ").append(e.getMessage()).append('\n'); }
+            for (boolean g : new boolean[]{false, true}) {
+                try {
+                    call(new JSONObject().put("op", "status").put("ip", ip).put("mac", mac).put("key", key).put("gcm", g));
+                    o.append("durum (bulut anahtarı, ").append(g ? "GCM" : "ECB").append("): tamam\n");
+                } catch (Exception e) { o.append("durum (bulut anahtarı, ").append(g ? "GCM" : "ECB").append("): ").append(e.getMessage()).append('\n'); }
+            }
+            try {
+                JSONObject b = call(new JSONObject().put("op", "bind").put("ip", ip).put("mac", mac).put("gcm", false));
+                o.append("eşleşme: tamam, gcm=").append(b.optBoolean("gcm")).append(", anahtar bulutla aynı: ")
+                        .append(key.equals(b.optString("key"))).append('\n');
+            } catch (Exception e) { o.append("eşleşme: ").append(e.getMessage()).append('\n'); }
+        } catch (Exception e) { o.append("HATA ").append(e.getMessage()).append('\n'); }
+        return o.toString();
+    }
 }

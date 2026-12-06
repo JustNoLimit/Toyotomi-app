@@ -281,6 +281,11 @@ pub fn handle(req: &str) -> String {
                 }
                 Ok(json!({ "packs": out }))
             }
+            // tanı: önce cihaz anahtarı, olmazsa genel anahtar; iç JSON olduğu gibi
+            "open_any" => {
+                let v: Value = serde_json::from_str(s("msg")).map_err(e)?;
+                unpack(&v, Some(s("key"))).or_else(|_| unpack(&v, None))
+            }
             "unpack" => {
                 let v: Value = serde_json::from_str(s("msg")).map_err(e)?;
                 let d = unpack(&v, Some(s("key")))?;

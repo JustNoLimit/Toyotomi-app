@@ -110,8 +110,15 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v -> {
             android.widget.PopupMenu m = new android.widget.PopupMenu(this, v);
             m.getMenu().add("Bağlantı ayarları");
-            m.getMenu().add("Tanı (zamanlayıcı keşfi)");
-            m.setOnMenuItemClickListener(i -> { if (i.getTitle().toString().startsWith("Tanı")) diag(); else setup(); return true; });
+            m.getMenu().add("Tanı (yerel ağ)");
+            m.getMenu().add("Dinle: EWPE zamanlayıcısı (3 dk)");
+            m.setOnMenuItemClickListener(i -> {
+                String t = i.getTitle().toString();
+                if (t.startsWith("Tanı")) diag(false);
+                else if (t.startsWith("Dinle")) diag(true);
+                else setup();
+                return true;
+            });
             m.show();
         });
         head.addView(more, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL));
@@ -527,16 +534,23 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Bulut zamanlayıcı uçlarını ve yerel ağı dener, sonucu kopyalanabilir metin olarak gösterir. */
-    void diag() {
+    /** Yerel ağ tanısı ya da EWPE trafiğini MQTT'de dinleme; sonuç kopyalanabilir metin. */
+    void diag(boolean listen) {
         if (!ac.cloud.ready()) { toast("Önce Bulut girişi yap"); return; }
-        toast("Tanı çalışıyor, ~30 sn…");
+        if (listen) {
+            new AlertDialog.Builder(this).setTitle("3 dakika dinlenecek")
+                    .setMessage("Şimdi EWPE Smart'ı aç (giriş yapman gerekebilir) ve sırayla: zamanlayıcı ekle (birkaç gün, mod, "
+                            + "sıcaklık seç), birini kapatıp aç, birini sil. Sonra buraya dön; 3 dakika dolunca sonuç açılır.")
+                    .setPositiveButton("Başlat", (d, w) -> runDiag(true)).setNegativeButton("İptal", null).show();
+        } else runDiag(false);
+    }
+
+    void runDiag(boolean listen) {
+        toast(listen ? "Dinleniyor… EWPE'ye geç" : "Tanı çalışıyor…");
         io.execute(() -> {
-            StringBuilder o = new StringBuilder(ac.cloud.diag());
-            o.append("\n== yerel ağ\n");
-            try { o.append("tarama: ").append(Ac.scan("255.255.255.255")).append('\n'); }
-            catch (Exception e) { o.append("tarama HATA ").append(e.getMessage()).append('\n'); }
-            o.append("kayıtlı IP: ").append(ac.p.getString("ip", "-")).append(", yol: ").append(ac.via()).append('\n');
+            StringBuilder o = new StringBuilder();
+            if (listen) o.append(ac.cloud.listen(180));
+            else o.append(ac.localDiag()).append("kayıtlı IP: ").append(ac.p.getString("ip", "-")).append(", yol: ").append(ac.via()).append('\n');
             String out = o.toString();
             ui.post(() -> {
                 TextView t = text(out, 11, TEXT);
